@@ -98,12 +98,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setFeedback(null);
     try {
       if (window.aiteamDesktop?.isElectron) {
-        const nativeCheck = await window.aiteamDesktop.checkUpdates();
+        const nativeCheck = await window.aiteamDesktop.checkUpdates(
+          updateFeedUrl.trim() || undefined,
+        );
         if (nativeCheck.supported) {
-          setFeedback({
-            type: 'ok',
-            text: 'تم إرسال طلب التحقق إلى محرك التحديث المباشر للتطبيق.',
-          });
+          if (nativeCheck.ok === false && nativeCheck.error) {
+            setFeedback({ type: 'err', text: nativeCheck.error });
+          } else {
+            setFeedback({
+              type: 'ok',
+              text: 'تم إرسال طلب التحقق إلى محرك التحديث المباشر للتطبيق.',
+            });
+          }
           return;
         }
       }

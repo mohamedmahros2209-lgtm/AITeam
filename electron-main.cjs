@@ -110,11 +110,70 @@ function startBackendServer(port) {
   });
 }
 
+function readSavedUpdateFeedUrl() {
+  try {
+    const dbPath = path.join(app.getPath('userData'), 'aiteam.db');
+    if (!fs.existsSync(dbPath)) return '';
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    const row = db
+      .prepare('SELECT update_feed_url FROM platform_settings WHERE id = 1')
+      .get();
+    db.close();
+    return row && typeof row.update_feed_url === 'string'
+      ? row.update_feed_url.trim()
+      : '';
+  } catch {
+    return '';
+  }
+}
+
+function applyFeedOverride(explicitFeedUrl) {
+  if (!autoUpdater) return;
+  const raw = (explicitFeedUrl || readSavedUpdateFeedUrl() || '').trim();
+  if (!raw) return;
+
+  const shortMatch = raw.match(/^([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+?)(?:\.git)?$/);
+  if (shortMatch) {
+    autoUpdater.setFeedURL({
+      provider: 'github',
+      owner: shortMatch[1],
+      repo: shortMatch[2],
+    });
+    return;
+  }
+
+  try {
+    const parsed = new URL(raw);
+    if (parsed.hostname.toLowerCase() === 'github.com') {
+      const parts = parsed.pathname.replace(/^\/+|\/+$/g, '').split('/');
+      if (parts.length >= 2) {
+        autoUpdater.setFeedURL({
+          provider: 'github',
+          owner: parts[0],
+          repo: parts[1].replace(/\.git$/i, ''),
+        });
+      }
+    }
+  } catch {
+    // ignore invalid feed string and keep built-in publish config
+  }
+}
+
+function formatUpdaterError(err) {
+  const msg = err && err.message ? String(err.message) : 'تعذر التحقق من التحديثات.';
+  if (msg.includes('404') || msg.includes('releases.atom')) {
+    return 'تعذر الوصول إلى صفحة التحديثات على GitHub (خطأ 404). تأكد أن: 1) مستودع GitHub عام (Public) وليس خاصاً (Private)، 2) اسم المستودع مكتوب بدقة في «مصدر التحديثات» (مثل owner/AI-Team)، 3) يوجد Release منشور على GitHub يحتوي على ملف .exe وملف latest.yml.';
+  }
+  return msg;
+}
+
 function setupAutoUpdater() {
   if (!autoUpdater || !app.isPackaged) return;
 
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
+  applyFeedOverride();
 
   autoUpdater.on('update-available', (info) => {
     sendUpdateEvent({
@@ -148,7 +207,7 @@ function setupAutoUpdater() {
   autoUpdater.on('error', (err) => {
     sendUpdateEvent({
       type: 'error',
-      message: err?.message || 'تعذر التحقق من التحديثات.',
+      message: formatUpdaterError(err),
     });
   });
 }
@@ -174,23 +233,37 @@ async function createWindow() {
 
   if (autoUpdater && app.isPackaged) {
     setTimeout(() => {
+      applyFeedOverride();
       autoUpdater.checkForUpdates().catch(() => {});
     }, 2500);
   }
 }
 
-ipcMain.handle('aiteam:check-updates', async () => {
+ipcMain.handle('aiteam:check-updates', async (_event, feedUrl) => {
   if (!autoUpdater || !app.isPackaged) {
     return { supported: false };
   }
-  await autoUpdater.checkForUpdates();
-  return { supported: true };
+  try {
+    applyFeedOverride(typeof feedUrl === 'string' ? feedUrl : undefined);
+    await autoUpdater.checkForUpdates();
+    return { supported: true, ok: true };
+  } catch (err) {
+    return {
+      supported: true,
+      ok: false,
+      error: formatUpdaterError(err),
+    };
+  }
 });
 
 ipcMain.handle('aiteam:download-update', async () => {
   if (!autoUpdater || !app.isPackaged) return { ok: false };
-  await autoUpdater.downloadUpdate();
-  return { ok: true };
+  try {
+    await autoUpdater.downloadUpdate();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: formatUpdaterError(err) };
+  }
 });
 
 ipcMain.handle('aiteam:restart-and-install', () => {

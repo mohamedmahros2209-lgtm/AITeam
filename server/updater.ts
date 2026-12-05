@@ -41,6 +41,16 @@ function resolveUpdateEndpoint(rawFeed: string): {
     return { endpoint: parsed.toString(), mode: 'github' };
   }
 
+  if (host === 'github.com') {
+    const parts = parsed.pathname.replace(/^\/+|\/+$/g, '').split('/');
+    if (parts.length >= 2) {
+      return {
+        endpoint: `https://api.github.com/repos/${parts[0]}/${parts[1].replace(/\.git$/i, '')}/releases/latest`,
+        mode: 'github',
+      };
+    }
+  }
+
   return { endpoint: parsed.toString(), mode: 'manifest' };
 }
 
@@ -64,7 +74,7 @@ export async function checkForRemoteUpdates(
       currentVersion,
       latestVersion: currentVersion,
       updateAvailable: false,
-      releaseNotes: 'أدخل اسم مستودع GitHub (مثال: owner/aiteam) أو رابط HTTPS لملف version.json لتفعيل فحص التحديثات.',
+      releaseNotes: 'أدخل اسم مستودع GitHub (مثال: owner/AI-Team) أو رابط HTTPS لملف version.json لتفعيل فحص التحديثات.',
       downloadUrl: null,
       publishedAt: null,
       checkedAt,
@@ -86,6 +96,11 @@ export async function checkForRemoteUpdates(
       });
 
       if (!resp.ok) {
+        if (resp.status === 404) {
+          throw new Error(
+            'لم يُعثر على إصدارات منشورة (404). تأكد أن المستودع عام (Public)، وأن الاسم صحيح (مثل owner/AI-Team)، وأن هناك Release منشوراً.',
+          );
+        }
         throw new Error(`تعذر جلب بيانات التحديث (${resp.status})`);
       }
 

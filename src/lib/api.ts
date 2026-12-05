@@ -30,8 +30,10 @@ declare global {
   interface Window {
     aiteamDesktop?: {
       isElectron: boolean;
-      checkUpdates: () => Promise<{ supported: boolean }>;
-      downloadUpdate: () => Promise<{ ok: boolean }>;
+      checkUpdates: (
+        feedUrl?: string,
+      ) => Promise<{ supported: boolean; ok?: boolean; error?: string }>;
+      downloadUpdate: () => Promise<{ ok: boolean; error?: string }>;
       restartAndInstall: () => void;
       onUpdateEvent: (cb: (event: DesktopUpdateEvent) => void) => () => void;
     };
