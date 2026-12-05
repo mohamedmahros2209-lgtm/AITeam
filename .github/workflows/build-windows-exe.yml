@@ -5,6 +5,12 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'نشر الإصدار مباشرة في GitHub Releases (يتضمن latest.yml للتحديث التلقائي)'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -49,18 +55,18 @@ jobs:
 
           const cfg = JSON.parse(fs.readFileSync('electron-builder.json', 'utf8'));
           cfg.extraMetadata = { ...(cfg.extraMetadata || {}), main: 'electron-main.cjs' };
-          cfg.publish = [{ provider: 'github', owner, repo }];
+          cfg.publish = [{ provider: 'github', owner, repo, releaseType: 'release' }];
           fs.writeFileSync('electron-builder.json', JSON.stringify(cfg, null, 2) + '\n');
           EOF
 
-      - name: Build & Publish Release (.exe) on tag push
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Build & Publish Release (.exe + latest.yml)
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --config electron-builder.json --win nsis --publish always
 
-      - name: Build Windows Installer (.exe) on manual workflow run
-        if: "!startsWith(github.ref, 'refs/tags/v')"
+      - name: Build Windows Installer (.exe) without publishing
+        if: "!startsWith(github.ref, 'refs/tags/v') && inputs.publish_release != true"
         run: npx electron-builder --config electron-builder.json --win nsis --publish never
 
       - name: Upload .exe installer artifact
@@ -69,5 +75,6 @@ jobs:
           name: AITeam-Windows-Installer
           path: |
             release/*.exe
+            release/*.blockmap
             release/*.yml
           if-no-files-found: error
