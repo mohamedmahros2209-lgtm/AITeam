@@ -1,0 +1,73 @@
+name: Build AITeam Windows Installer (.exe)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Install Electron packaging tools
+        run: npm install --no-save --legacy-peer-deps electron electron-builder electron-updater
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build desktop bundle
+        run: npm run build:desktop
+
+      - name: Configure package & publish metadata automatically
+        shell: bash
+        env:
+          GITHUB_REPO: ${{ github.repository }}
+        run: |
+          node - <<'EOF'
+          const fs = require('node:fs');
+          const [owner, repo] = process.env.GITHUB_REPO.split('/');
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          pkg.main = 'electron-main.cjs';
+          pkg.description = pkg.description || 'AITeam AI Software Development Management Platform';
+          pkg.author = pkg.author || 'AITeam';
+          fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+
+          const cfg = JSON.parse(fs.readFileSync('electron-builder.json', 'utf8'));
+          cfg.extraMetadata = { ...(cfg.extraMetadata || {}), main: 'electron-main.cjs' };
+          cfg.publish = [{ provider: 'github', owner, repo }];
+          fs.writeFileSync('electron-builder.json', JSON.stringify(cfg, null, 2) + '\n');
+          EOF
+
+      - name: Build & Publish Release (.exe) on tag push
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --config electron-builder.json --win nsis --publish always
+
+      - name: Build Windows Installer (.exe) on manual workflow run
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        run: npx electron-builder --config electron-builder.json --win nsis --publish never
+
+      - name: Upload .exe installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AITeam-Windows-Installer
+          path: |
+            release/*.exe
+            release/*.yml
+          if-no-files-found: error
