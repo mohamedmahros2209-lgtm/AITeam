@@ -37,6 +37,7 @@ import {
 } from './server/providers';
 import {
   createProjectSnapshot,
+  deleteProjectWorkspace,
   deleteWorkspaceFile,
   getProjectById,
   listWorkspaceFiles,
@@ -48,7 +49,14 @@ import {
 import { checkForRemoteUpdates, validateUpdateFeedInput } from './server/updater';
 import { hasCircularDependency } from './src/shared/routerLogic';
 import { DEFAULT_EXCLUDED_PATTERNS, isExcludedPath, sanitizeRelativePath } from './src/shared/security';
-import type { AgentSpecialty, TaskPriority, TaskStatus, UserRole } from './src/shared/types';
+import type {
+  AgentSpecialty,
+  ProjectStatus,
+  ProviderType,
+  TaskPriority,
+  TaskStatus,
+  UserRole,
+} from './src/shared/types';
 
 if (process.env.AITEAM_DATA_DIR) {
   const userEnvPath = path.join(process.env.AITEAM_DATA_DIR, '.env');
@@ -67,7 +75,7 @@ async function startServer(): Promise<void> {
 
   // Healthcheck
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, app: 'AITeam', version: '1.0.0' });
+    res.json({ ok: true, app: 'AITeam', version: '1.0.1' });
   });
 
   // ------------------------------------------------------------------
@@ -299,6 +307,7 @@ async function startServer(): Promise<void> {
       id: string;
       name: string;
       description: string;
+      status?: ProjectStatus;
       workspace_path: string;
       source_type: 'created' | 'imported';
       git_enabled: number;
@@ -311,6 +320,7 @@ async function startServer(): Promise<void> {
         id: r.id,
         name: r.name,
         description: r.description,
+        status: r.status === 'completed' ? 'completed' : 'in_progress',
         workspacePath: r.workspace_path,
         sourceType: r.source_type,
         gitEnabled: Boolean(r.git_enabled),
@@ -320,6 +330,63 @@ async function startServer(): Promise<void> {
       })),
     );
   });
+
+  app.patch(
+    '/api/projects/:id',
+    requireAuth,
+    requireRole(['admin', 'developer']),
+    (req: AuthenticatedRequest, res) => {
+      const existing = getProjectById(req.params.id);
+      if (!existing) {
+        res.status(404).json({ error: 'المشروع غير موجود.' });
+        return;
+      }
+      const { name, description, status } = req.body as {
+        name?: string;
+        description?: string;
+        status?: ProjectStatus;
+      };
+      const nextStatus: ProjectStatus =
+        status === 'completed' ? 'completed' : status === 'in_progress' ? 'in_progress' : existing.status;
+
+      db.prepare(`
+        UPDATE projects SET name = ?, description = ?, status = ?, updated_at = ? WHERE id = ?
+      `).run(
+        name?.trim() || existing.name,
+        description !== undefined ? description.trim() : existing.description,
+        nextStatus,
+        new Date().toISOString(),
+        existing.id,
+      );
+
+      logActivity(
+        req.user!,
+        'UPDATE_PROJECT',
+        'project',
+        existing.id,
+        `تحديث حالة/بيانات المشروع (${nextStatus === 'completed' ? 'منتهي' : 'تحت التنفيذ'})`,
+      );
+      res.json(getProjectById(existing.id));
+    },
+  );
+
+  app.delete(
+    '/api/projects/:id',
+    requireAuth,
+    requireRole(['admin', 'developer']),
+    (req: AuthenticatedRequest, res) => {
+      const existing = getProjectById(req.params.id);
+      if (!existing) {
+        res.status(404).json({ error: 'المشروع غير موجود.' });
+        return;
+      }
+
+      db.prepare('DELETE FROM projects WHERE id = ?').run(existing.id);
+      deleteProjectWorkspace(existing);
+      logActivity(req.user!, 'DELETE_PROJECT', 'project', existing.id, `حذف المشروع: ${existing.name}`);
+      res.json({ ok: true });
+    },
+  );
 
   app.post(
     '/api/projects',
@@ -913,22 +980,100 @@ async function startServer(): Promise<void> {
     res.json(listProviders());
   });
 
+  app.post(
+    '/api/providers',
+    requireAuth,
+    requireRole(['admin', 'developer']),
+    (req: AuthenticatedRequest, res) => {
+      const { name, type, baseUrl, defaultModel, availableModels, isFree, apiKey } = req.body as {
+        name?: string;
+        type?: ProviderType;
+        baseUrl?: string;
+        defaultModel?: string;
+        availableModels?: string[];
+        isFree?: boolean;
+        apiKey?: string;
+      };
+
+      if (!name?.trim() || !defaultModel?.trim()) {
+        res.status(400).json({ error: 'يرجى إدخال اسم المزوّد واسم النموذج الافتراضي.' });
+        return;
+      }
+
+      const provType: ProviderType =
+        type === 'ollama' || type === 'openrouter' || type === 'openai' ? type : 'custom';
+
+      let validatedUrl = '';
+      try {
+        validatedUrl = validateProviderBaseUrl(
+          provType,
+          baseUrl?.trim() || (provType === 'ollama' ? 'http://localhost:11434' : 'https://api.openai.com/v1'),
+        );
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : 'عنوان الخادم غير صالح.' });
+        return;
+      }
+
+      const id = `prov-custom-${crypto.randomUUID().slice(0, 8)}`;
+      const cleanModel = defaultModel.trim();
+      const modelsList = Array.from(
+        new Set(
+          [cleanModel, ...(Array.isArray(availableModels) ? availableModels : [])]
+            .map((m) => String(m).trim())
+            .filter(Boolean),
+        ),
+      );
+      const encryptedKey =
+        provType !== 'ollama' && typeof apiKey === 'string' && apiKey.trim()
+          ? encryptVaultSecret(apiKey.trim())
+          : null;
+
+      db.prepare(`
+        INSERT INTO ai_providers (
+          id, name, type, base_url, default_model, available_models,
+          is_free, enabled, status, last_error, last_tested_at, api_key_enc,
+          monthly_limit_tokens, used_tokens
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'disconnected', NULL, NULL, ?, NULL, 0)
+      `).run(
+        id,
+        name.trim(),
+        provType,
+        validatedUrl,
+        cleanModel,
+        JSON.stringify(modelsList),
+        typeof isFree === 'boolean' ? (isFree ? 1 : 0) : 1,
+        encryptedKey,
+      );
+
+      logActivity(req.user!, 'CREATE_PROVIDER', 'provider', id, `إضافة مزود مخصص: ${name.trim()}`);
+      res.status(201).json(listProviders().find((p) => p.id === id));
+    },
+  );
+
   app.patch(
     '/api/providers/:id',
     requireAuth,
-    requireRole(['admin']),
+    requireRole(['admin', 'developer']),
     (req: AuthenticatedRequest, res) => {
       const row = db.prepare('SELECT * FROM ai_providers WHERE id = ?').get(req.params.id) as
-        | { id: string; type: 'gemini' | 'openrouter' | 'ollama' | 'openai'; base_url: string; default_model: string; enabled: number }
+        | {
+            id: string;
+            type: ProviderType;
+            base_url: string;
+            default_model: string;
+            available_models: string;
+            enabled: number;
+          }
         | undefined;
       if (!row) {
         res.status(404).json({ error: 'المزود غير موجود.' });
         return;
       }
 
-      const { baseUrl, defaultModel, enabled, apiKey } = req.body as {
+      const { baseUrl, defaultModel, availableModels, enabled, apiKey } = req.body as {
         baseUrl?: string;
         defaultModel?: string;
+        availableModels?: string[];
         enabled?: boolean;
         apiKey?: string;
       };
@@ -943,16 +1088,31 @@ async function startServer(): Promise<void> {
         }
       }
 
+      const nextDefaultModel = defaultModel?.trim() || row.default_model;
+      let nextModels = JSON.parse(row.available_models) as string[];
+      if (Array.isArray(availableModels)) {
+        nextModels = Array.from(
+          new Set(
+            [...availableModels, nextDefaultModel].map((m) => String(m).trim()).filter(Boolean),
+          ),
+        );
+      } else if (defaultModel?.trim() && !nextModels.includes(nextDefaultModel)) {
+        nextModels = [...nextModels, nextDefaultModel];
+      }
+
       db.prepare(`
-        UPDATE ai_providers SET base_url = ?, default_model = ?, enabled = ? WHERE id = ?
+        UPDATE ai_providers
+        SET base_url = ?, default_model = ?, available_models = ?, enabled = ?
+        WHERE id = ?
       `).run(
         nextBaseUrl,
-        defaultModel?.trim() || row.default_model,
+        nextDefaultModel,
+        JSON.stringify(nextModels),
         typeof enabled === 'boolean' ? (enabled ? 1 : 0) : row.enabled,
         row.id,
       );
 
-      // Only third-party non-Gemini optional keys can be stored encrypted in server vault
+      // Only third-party / custom non-Gemini keys can be stored encrypted in server vault
       if (row.type !== 'gemini' && row.type !== 'ollama' && typeof apiKey === 'string' && apiKey.trim()) {
         db.prepare('UPDATE ai_providers SET api_key_enc = ? WHERE id = ?').run(
           encryptVaultSecret(apiKey.trim()),
@@ -962,6 +1122,29 @@ async function startServer(): Promise<void> {
 
       logActivity(req.user!, 'UPDATE_PROVIDER', 'provider', row.id, 'تحديث إعدادات المزود');
       res.json(listProviders().find((p) => p.id === row.id));
+    },
+  );
+
+  app.delete(
+    '/api/providers/:id',
+    requireAuth,
+    requireRole(['admin', 'developer']),
+    (req: AuthenticatedRequest, res) => {
+      const coreIds = new Set(['prov-gemini', 'prov-openrouter', 'prov-ollama', 'prov-openai']);
+      if (coreIds.has(req.params.id)) {
+        res.status(400).json({ error: 'لا يمكن حذف المزودات الأساسية، يمكنك تعطيلها فقط.' });
+        return;
+      }
+      db.prepare("UPDATE ai_agents SET provider_id = 'prov-gemini' WHERE provider_id = ?").run(
+        req.params.id,
+      );
+      const info = db.prepare('DELETE FROM ai_providers WHERE id = ?').run(req.params.id);
+      if (info.changes === 0) {
+        res.status(404).json({ error: 'المزود غير موجود.' });
+        return;
+      }
+      logActivity(req.user!, 'DELETE_PROVIDER', 'provider', req.params.id, 'حذف مزود مخصص');
+      res.json({ ok: true });
     },
   );
 

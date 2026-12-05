@@ -3,7 +3,6 @@ import {
   Activity,
   Bot,
   Cpu,
-  Download,
   FolderGit2,
   GitPullRequest,
   LayoutDashboard,
@@ -57,7 +56,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'providers', label: 'إعدادات النماذج', icon: Cpu },
   { id: 'changes', label: 'مراجعة التعديلات', icon: GitPullRequest },
   { id: 'monitoring', label: 'المراقبة والتقارير', icon: Activity },
-  { id: 'settings', label: 'الإعدادات والتثبيت', icon: Settings },
+  { id: 'settings', label: 'الإعدادات والتحديثات', icon: Settings },
 ];
 
 export default function App() {
@@ -321,7 +320,11 @@ export default function App() {
           <div className="text-xs text-slate-400">
             <div className="font-medium text-slate-200">{user.displayName}</div>
             <div className="mt-0.5">
-              @{user.username} · {user.role}
+              {user.role === 'admin'
+                ? 'مدير النظام'
+                : user.role === 'developer'
+                  ? 'مطور'
+                  : 'مراجع'}
             </div>
           </div>
           <button
@@ -408,16 +411,8 @@ export default function App() {
             </h1>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => api.downloadDesktopPackage()}
-              className="flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">تنزيل حزمة التثبيت (ZIP)</span>
-              <span className="sm:hidden">حزمة ZIP</span>
-            </button>
+          <div className="text-xs font-mono text-slate-400 tabular-nums shrink-0">
+            v{settings?.appVersion || '1.0.1'}
           </div>
         </header>
 
@@ -446,6 +441,7 @@ export default function App() {
             <TasksView
               projects={projects}
               selectedProjectId={selectedProjectId}
+              onSelectProject={setSelectedProjectId}
               tasks={tasks}
               agents={agents}
               handoffs={handoffs}

@@ -77,6 +77,7 @@ export function initializeDatabase(): void {
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       description TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'in_progress' CHECK (status IN ('in_progress', 'completed')),
       workspace_path TEXT NOT NULL,
       source_type TEXT NOT NULL CHECK (source_type IN ('created', 'imported')),
       git_enabled INTEGER NOT NULL DEFAULT 1,
@@ -108,7 +109,7 @@ export function initializeDatabase(): void {
     CREATE TABLE IF NOT EXISTS ai_providers (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
-      type TEXT NOT NULL CHECK (type IN ('gemini', 'openrouter', 'ollama', 'openai')),
+      type TEXT NOT NULL CHECK (type IN ('gemini', 'openrouter', 'ollama', 'openai', 'custom')),
       base_url TEXT NOT NULL,
       default_model TEXT NOT NULL,
       available_models TEXT NOT NULL,
@@ -288,7 +289,7 @@ export function initializeDatabase(): void {
     );
   `);
 
-  // Safe migration for existing SQLite databases created prior to auto-update fields
+  // Safe migration for existing SQLite databases created prior to v1.0.1
   const cols = db.prepare('PRAGMA table_info(platform_settings)').all() as Array<{ name: string }>;
   const colNames = new Set(cols.map((c) => c.name));
   if (!colNames.has('update_feed_url')) {
@@ -298,7 +299,42 @@ export function initializeDatabase(): void {
     db.exec('ALTER TABLE platform_settings ADD COLUMN auto_check_updates INTEGER NOT NULL DEFAULT 1;');
   }
 
+  const projCols = db.prepare('PRAGMA table_info(projects)').all() as Array<{ name: string }>;
+  if (!projCols.some((c) => c.name === 'status')) {
+    db.exec("ALTER TABLE projects ADD COLUMN status TEXT NOT NULL DEFAULT 'in_progress';");
+  }
+
+  const provTableMeta = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ai_providers'")
+    .get() as { sql?: string } | undefined;
+  if (provTableMeta?.sql && !provTableMeta.sql.includes("'custom'")) {
+    db.exec(`
+      PRAGMA foreign_keys = OFF;
+      CREATE TABLE ai_providers_migrated (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL CHECK (type IN ('gemini', 'openrouter', 'ollama', 'openai', 'custom')),
+        base_url TEXT NOT NULL,
+        default_model TEXT NOT NULL,
+        available_models TEXT NOT NULL,
+        is_free INTEGER NOT NULL DEFAULT 1,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        status TEXT NOT NULL DEFAULT 'disconnected',
+        last_error TEXT,
+        last_tested_at TEXT,
+        api_key_enc TEXT,
+        monthly_limit_tokens INTEGER,
+        used_tokens INTEGER NOT NULL DEFAULT 0
+      );
+      INSERT INTO ai_providers_migrated SELECT * FROM ai_providers;
+      DROP TABLE ai_providers;
+      ALTER TABLE ai_providers_migrated RENAME TO ai_providers;
+      PRAGMA foreign_keys = ON;
+    `);
+  }
+
   seedInitialData();
+  db.prepare('UPDATE platform_settings SET app_version = ? WHERE id = 1').run('1.0.1');
 }
 
 function seedInitialData(): void {
@@ -316,7 +352,7 @@ function seedInitialData(): void {
       ) VALUES (1, ?, ?, ?, 1, 1, ?, 12, 4000, ?, 1)
     `).run(
       'AITeam',
-      '1.0.0',
+      '1.0.1',
       'ar',
       JSON.stringify(DEFAULT_EXCLUDED_PATTERNS),
       process.env.AITEAM_UPDATE_FEED_URL || '',

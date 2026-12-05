@@ -1,7 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   BookOpen,
+  CheckCircle2,
+  Clock,
+  FolderGit2,
   GitBranch,
   Lock,
   Play,
@@ -15,6 +18,7 @@ import type {
   DecisionRecord,
   MemoryEntry,
   Project,
+  ProjectStatus,
   Task,
   TaskHandoff,
   TaskPriority,
@@ -24,6 +28,7 @@ import type {
 interface TasksViewProps {
   projects: Project[];
   selectedProjectId: string;
+  onSelectProject: (id: string) => void;
   tasks: Task[];
   agents: AIAgent[];
   handoffs: TaskHandoff[];
@@ -49,6 +54,7 @@ const PRIORITY_LABELS: Record<TaskPriority, string> = {
 export const TasksView: React.FC<TasksViewProps> = ({
   projects,
   selectedProjectId,
+  onSelectProject,
   tasks,
   agents,
   handoffs,
@@ -56,6 +62,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   memories,
   onRefresh,
 }) => {
+  const [projectGroup, setProjectGroup] = useState<'all' | ProjectStatus>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | TaskStatus>('all');
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState('');
@@ -74,35 +81,68 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const [memKey, setMemKey] = useState('');
   const [memContent, setMemContent] = useState('');
 
-  const projectTasks = tasks.filter(
-    (t) => !selectedProjectId || t.projectId === selectedProjectId,
+  const inProgressProjects = useMemo(
+    () => projects.filter((p) => p.status !== 'completed'),
+    [projects],
   );
+  const completedProjects = useMemo(
+    () => projects.filter((p) => p.status === 'completed'),
+    [projects],
+  );
+
+  const visibleProjects =
+    projectGroup === 'in_progress'
+      ? inProgressProjects
+      : projectGroup === 'completed'
+        ? completedProjects
+        : projects;
+
+  const activeProject =
+    visibleProjects.find((p) => p.id === selectedProjectId) ?? visibleProjects[0] ?? null;
+
+  const handleGroupChange = (group: 'all' | ProjectStatus) => {
+    setProjectGroup(group);
+    const list =
+      group === 'in_progress'
+        ? inProgressProjects
+        : group === 'completed'
+          ? completedProjects
+          : projects;
+    if (list.length > 0 && !list.some((p) => p.id === selectedProjectId)) {
+      onSelectProject(list[0].id);
+    }
+  };
+
+  const activeProjectId = activeProject?.id ?? '';
+
+  const projectTasks = activeProjectId
+    ? tasks.filter((t) => t.projectId === activeProjectId)
+    : [];
   const filteredTasks =
     statusFilter === 'all'
       ? projectTasks
       : projectTasks.filter((t) => t.status === statusFilter);
 
-  const projectHandoffs = handoffs.filter(
-    (h) => !selectedProjectId || h.projectId === selectedProjectId,
-  );
-  const projectDecisions = decisions.filter(
-    (d) => !selectedProjectId || d.projectId === selectedProjectId,
-  );
-  const projectMemories = memories.filter(
-    (m) => !selectedProjectId || m.projectId === selectedProjectId,
-  );
+  const projectHandoffs = activeProjectId
+    ? handoffs.filter((h) => h.projectId === activeProjectId)
+    : [];
+  const projectDecisions = activeProjectId
+    ? decisions.filter((d) => d.projectId === activeProjectId)
+    : [];
+  const projectMemories = activeProjectId
+    ? memories.filter((m) => m.projectId === activeProjectId)
+    : [];
 
   const agentName = (id: string | null) =>
     agents.find((a) => a.id === id)?.name ?? 'توجيه تلقائي';
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    const projId = selectedProjectId || projects[0]?.id;
-    if (!projId || !title.trim()) return;
+    if (!activeProjectId || !title.trim()) return;
     setFeedback(null);
     try {
       await api.createTask({
-        projectId: projId,
+        projectId: activeProjectId,
         title: title.trim(),
         description: description.trim(),
         priority,
@@ -160,11 +200,10 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   const handleAddDecision = async (e: React.FormEvent) => {
     e.preventDefault();
-    const projId = selectedProjectId || projects[0]?.id;
-    if (!projId || !decTitle.trim() || !decText.trim()) return;
+    if (!activeProjectId || !decTitle.trim() || !decText.trim()) return;
     try {
       await api.createDecision({
-        projectId: projId,
+        projectId: activeProjectId,
         title: decTitle.trim(),
         decisionText: decText.trim(),
         technicalRationale: decRationale.trim(),
@@ -183,11 +222,10 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   const handleAddMemory = async (e: React.FormEvent) => {
     e.preventDefault();
-    const projId = selectedProjectId || projects[0]?.id;
-    if (!projId || !memKey.trim() || !memContent.trim()) return;
+    if (!activeProjectId || !memKey.trim() || !memContent.trim()) return;
     try {
       await api.createMemory({
-        projectId: projId,
+        projectId: activeProjectId,
         scope: 'project',
         keyName: memKey.trim(),
         content: memContent.trim(),
@@ -205,6 +243,106 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Separated Project Classification & Switcher */}
+      <div className="bg-[#111827] border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1 p-1 bg-[#0B0F17] border border-slate-800 rounded-lg">
+            <button
+              type="button"
+              onClick={() => handleGroupChange('all')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                projectGroup === 'all'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              كل المشاريع ({projects.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => handleGroupChange('in_progress')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                projectGroup === 'in_progress'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>المشاريع تحت التنفيذ ({inProgressProjects.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleGroupChange('completed')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                projectGroup === 'completed'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>المشاريع المنتهية ({completedProjects.length})</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <FolderGit2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <select
+              aria-label="اختيار المشروع"
+              value={activeProject?.id ?? ''}
+              onChange={(e) => onSelectProject(e.target.value)}
+              disabled={visibleProjects.length === 0}
+              className="px-3 py-1.5 bg-[#0B0F17] border border-slate-700 rounded-lg text-xs text-white focus:outline-none focus:border-emerald-500 disabled:opacity-50"
+            >
+              {visibleProjects.length === 0 ? (
+                <option value="">لا توجد مشاريع في هذه القائمة</option>
+              ) : (
+                <>
+                  {projectGroup === 'all' && inProgressProjects.length > 0 && (
+                    <optgroup label="المشاريع تحت التنفيذ">
+                      {inProgressProjects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {projectGroup === 'all' && completedProjects.length > 0 && (
+                    <optgroup label="المشاريع المنتهية">
+                      {completedProjects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {projectGroup !== 'all' &&
+                    visibleProjects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                </>
+              )}
+            </select>
+          </div>
+        </div>
+
+        {activeProject && (
+          <div className="text-xs text-slate-400">
+            حالة المشروع:{' '}
+            <span
+              className={
+                activeProject.status === 'completed'
+                  ? 'text-emerald-400 font-medium'
+                  : 'text-amber-400 font-medium'
+              }
+            >
+              {activeProject.status === 'completed' ? 'منتهي' : 'تحت التنفيذ'}
+            </span>
+          </div>
+        )}
+      </div>
+
       {/* Filter & Actions */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-1 p-1 bg-[#111827] border border-slate-800 rounded-lg">
@@ -226,8 +364,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
         <button
           type="button"
+          disabled={!activeProject}
           onClick={() => setShowCreate((v) => !v)}
-          className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-lg whitespace-nowrap"
+          className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-medium rounded-lg whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
           <span>مهمة جديدة</span>
@@ -247,7 +386,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
         </div>
       )}
 
-      {showCreate && (
+      {showCreate && activeProject && (
         <form
           onSubmit={handleCreateTask}
           className="bg-[#111827] border border-slate-800 rounded-xl p-5 space-y-4"
@@ -255,7 +394,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label htmlFor="task-title" className="block text-xs text-slate-400 mb-1.5">
-                عنوان المهمة
+                عنوان المهمة (داخل: {activeProject.name})
               </label>
               <input
                 id="task-title"
@@ -368,16 +507,23 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
       {/* Tasks List */}
       <div className="bg-[#111827] border border-slate-800 rounded-xl divide-y divide-slate-800">
-        {filteredTasks.length === 0 ? (
+        {!activeProject ? (
           <div className="p-8 text-center text-sm text-slate-400">
-            لا توجد مهام مطابقة للتصفية الحالية.
+            لا توجد مشاريع في هذه الفئة لعرض مهامها.
+          </div>
+        ) : filteredTasks.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-400">
+            لا توجد مهام مطابقة للتصفية الحالية داخل مشروع «{activeProject.name}».
           </div>
         ) : (
           filteredTasks.map((task) => {
             const depCheck = checkTaskDependencies(task, tasks);
             const isRunning = runningTaskId === task.id;
             return (
-              <div key={task.id} className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div
+                key={task.id}
+                className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+              >
                 <div className="space-y-1.5 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
                     <span
@@ -399,7 +545,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
                     <span>{agentName(task.assignedAgentId)}</span>
                     <span aria-hidden="true">·</span>
                     <span>
-                      {task.pipelineMode === 'sequential' ? 'تنفيذ متتابع (Handoff)' : 'تنفيذ مباشر'}
+                      {task.pipelineMode === 'sequential'
+                        ? 'تنفيذ متتابع (Handoff)'
+                        : 'تنفيذ مباشر'}
                     </span>
                   </div>
 
@@ -468,7 +616,10 @@ export const TasksView: React.FC<TasksViewProps> = ({
           ) : (
             <div className="space-y-3 max-h-72 overflow-y-auto">
               {projectHandoffs.map((h) => (
-                <div key={h.id} className="p-3 bg-[#0B0F17] border border-slate-800 rounded-lg text-xs">
+                <div
+                  key={h.id}
+                  className="p-3 bg-[#0B0F17] border border-slate-800 rounded-lg text-xs"
+                >
                   <div className="flex items-center justify-between text-emerald-400 mb-1">
                     <span>
                       الخطوة {h.stepOrder}: {agentName(h.fromAgentId)} ← {agentName(h.toAgentId)}
@@ -507,14 +658,18 @@ export const TasksView: React.FC<TasksViewProps> = ({
             />
             <button
               type="submit"
-              className="w-full py-1.5 bg-slate-800 hover:bg-slate-700 text-xs text-white rounded-lg"
+              disabled={!activeProjectId}
+              className="w-full py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs text-white rounded-lg"
             >
               توثيق قرار جديد
             </button>
           </form>
           <div className="space-y-2.5 max-h-48 overflow-y-auto">
             {projectDecisions.map((d) => (
-              <div key={d.id} className="p-3 bg-[#0B0F17] border border-slate-800 rounded-lg text-xs">
+              <div
+                key={d.id}
+                className="p-3 bg-[#0B0F17] border border-slate-800 rounded-lg text-xs"
+              >
                 <div className="font-medium text-white">{d.title}</div>
                 <div className="text-slate-300 mt-1">{d.decisionText}</div>
                 <div className="text-slate-500 mt-1">المبرر: {d.technicalRationale}</div>
@@ -547,14 +702,18 @@ export const TasksView: React.FC<TasksViewProps> = ({
             />
             <button
               type="submit"
-              className="w-full py-1.5 bg-slate-800 hover:bg-slate-700 text-xs text-white rounded-lg"
+              disabled={!activeProjectId}
+              className="w-full py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs text-white rounded-lg"
             >
               حفظ في الذاكرة
             </button>
           </form>
           <div className="space-y-2.5 max-h-48 overflow-y-auto">
             {projectMemories.map((m) => (
-              <div key={m.id} className="p-3 bg-[#0B0F17] border border-slate-800 rounded-lg text-xs">
+              <div
+                key={m.id}
+                className="p-3 bg-[#0B0F17] border border-slate-800 rounded-lg text-xs"
+              >
                 <div className="font-medium text-emerald-400">{m.keyName}</div>
                 <div className="text-slate-300 mt-1">{m.content}</div>
               </div>

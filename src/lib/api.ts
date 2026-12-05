@@ -113,6 +113,16 @@ export const api = {
       '/api/projects',
       { method: 'POST', body: JSON.stringify(payload) },
     ),
+  updateProject: (
+    id: string,
+    payload: { name?: string; description?: string; status?: 'in_progress' | 'completed' },
+  ) =>
+    apiRequest<Project>(`/api/projects/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteProject: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/api/projects/${id}`, { method: 'DELETE' }),
   listProjectFiles: (projectId: string) =>
     apiRequest<ProjectFileEntry[]>(`/api/projects/${projectId}/files`),
   readProjectFile: (projectId: string, filePath: string) =>
@@ -177,11 +187,22 @@ export const api = {
     }),
 
   listProviders: () => apiRequest<AIProvider[]>('/api/providers'),
+  createProvider: (payload: {
+    name: string;
+    type: 'custom' | 'openrouter' | 'openai' | 'ollama';
+    baseUrl: string;
+    defaultModel: string;
+    availableModels?: string[];
+    isFree?: boolean;
+    apiKey?: string;
+  }) => apiRequest<AIProvider>('/api/providers', { method: 'POST', body: JSON.stringify(payload) }),
   updateProvider: (id: string, payload: Record<string, unknown>) =>
     apiRequest<AIProvider>(`/api/providers/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  deleteProvider: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/api/providers/${id}`, { method: 'DELETE' }),
   testProvider: (id: string) =>
     apiRequest<AIProvider>(`/api/providers/${id}/test`, { method: 'POST' }),
 

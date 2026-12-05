@@ -221,45 +221,47 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       )}
 
-      {/* Desktop Installer Package & .exe Builder Card */}
-      <section className="bg-[#111827] border border-emerald-500/30 rounded-xl p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="max-w-3xl">
-            <h2 className="text-lg font-semibold text-white">
-              نسخة سطح المكتب المستقلة (Windows .exe) وحزمة التثبيت
-            </h2>
-            <p className="text-sm text-slate-300 mt-1 leading-relaxed">
-              نزّل الحزمة المضغوطة الكاملة التي تحتوي على إعداد <span dir="ltr" className="font-mono text-emerald-400">electron-builder</span>،
-              وسكربت بناء مثبّت ويندوز المستقل (<span dir="ltr" className="font-mono text-emerald-400">build-windows-exe.bat</span>)
-              لإنتاج ملف التثبيت <span dir="ltr" className="font-mono text-emerald-400">AITeam-Setup-1.0.0.exe</span> الذي يعمل بنقرة واحدة بدون حاجة لتثبيت Node.js عند المستخدمين.
-            </p>
+      {/* Desktop Installer Package & .exe Builder Card (visible only in web preview, hidden inside installed .exe) */}
+      {!window.aiteamDesktop?.isElectron && (
+        <section className="bg-[#111827] border border-emerald-500/30 rounded-xl p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="max-w-3xl">
+              <h2 className="text-lg font-semibold text-white">
+                نسخة سطح المكتب المستقلة (Windows .exe) وحزمة التثبيت
+              </h2>
+              <p className="text-sm text-slate-300 mt-1 leading-relaxed">
+                نزّل الحزمة المضغوطة الكاملة التي تحتوي على إعداد <span dir="ltr" className="font-mono text-emerald-400">electron-builder</span>،
+                وسكربت بناء مثبّت ويندوز المستقل (<span dir="ltr" className="font-mono text-emerald-400">build-windows-exe.bat</span>)
+                لإنتاج ملف التثبيت <span dir="ltr" className="font-mono text-emerald-400">AITeam-Setup-{settings?.appVersion || '1.0.1'}.exe</span> الذي يعمل بنقرة واحدة بدون حاجة لتثبيت Node.js عند المستخدمين.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={downloading}
+              onClick={handleDownloadPackage}
+              className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-medium rounded-lg whitespace-nowrap shrink-0"
+            >
+              <Download className="w-4 h-4" />
+              <span>{downloading ? 'جارٍ ضغط الحزمة...' : 'تنزيل حزمة البناء والتثبيت (ZIP)'}</span>
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={downloading}
-            onClick={handleDownloadPackage}
-            className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-medium rounded-lg whitespace-nowrap shrink-0"
-          >
-            <Download className="w-4 h-4" />
-            <span>{downloading ? 'جارٍ ضغط الحزمة...' : 'تنزيل حزمة البناء والتثبيت (ZIP)'}</span>
-          </button>
-        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-800/80 text-xs text-slate-300">
-          <div className="p-3 bg-[#0B0F17] border border-slate-800 rounded-lg space-y-1">
-            <div className="font-medium text-white">البناء المحلي على جهاز Windows</div>
-            <p className="text-slate-400 leading-relaxed">
-              بعد فك الضغط، شغّل <span dir="ltr" className="font-mono text-emerald-400">build-windows-exe.bat</span> ليتم إنشاء المثبت داخل <span dir="ltr" className="font-mono text-slate-200">release\AITeam-Setup-1.0.0.exe</span>.
-            </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-800/80 text-xs text-slate-300">
+            <div className="p-3 bg-[#0B0F17] border border-slate-800 rounded-lg space-y-1">
+              <div className="font-medium text-white">البناء المحلي على جهاز Windows</div>
+              <p className="text-slate-400 leading-relaxed">
+                بعد فك الضغط، شغّل <span dir="ltr" className="font-mono text-emerald-400">build-windows-exe.bat</span> ليتم إنشاء المثبت داخل <span dir="ltr" className="font-mono text-slate-200">release\AITeam-Setup-{settings?.appVersion || '1.0.1'}.exe</span>.
+              </p>
+            </div>
+            <div className="p-3 bg-[#0B0F17] border border-slate-800 rounded-lg space-y-1">
+              <div className="font-medium text-white">البناء السحابي التلقائي عبر GitHub Actions</div>
+              <p className="text-slate-400 leading-relaxed">
+                يحتوي المشروع على <span dir="ltr" className="font-mono text-emerald-400">.github/workflows/build-windows-exe.yml</span> لبناء ونشر ملف <span dir="ltr" className="font-mono text-slate-200">.exe</span> وتحديثاته تلقائياً عند كل إصدار <span dir="ltr" className="font-mono text-slate-200">v*</span>.
+              </p>
+            </div>
           </div>
-          <div className="p-3 bg-[#0B0F17] border border-slate-800 rounded-lg space-y-1">
-            <div className="font-medium text-white">البناء السحابي التلقائي عبر GitHub Actions</div>
-            <p className="text-slate-400 leading-relaxed">
-              يحتوي المشروع على <span dir="ltr" className="font-mono text-emerald-400">.github/workflows/build-windows-exe.yml</span> لبناء ونشر ملف <span dir="ltr" className="font-mono text-slate-200">.exe</span> وتحديثاته تلقائياً عند كل إصدار <span dir="ltr" className="font-mono text-slate-200">v*</span>.
-            </p>
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Auto-Update Section */}
       <section className="bg-[#111827] border border-slate-800 rounded-xl p-5 space-y-4">

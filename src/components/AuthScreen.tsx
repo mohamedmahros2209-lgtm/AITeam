@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
-import { Lock, ShieldCheck, UserPlus, LogIn } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Lock, LogIn, ShieldCheck, UserPlus } from 'lucide-react';
 import { api, setAuthToken } from '../lib/api';
 import type { User } from '../shared/types';
+
+const REMEMBERED_USER_KEY = 'aiteam_remembered_username';
 
 interface AuthScreenProps {
   needsBootstrap: boolean;
@@ -15,17 +17,43 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [username, setUsername] = useState(needsBootstrap ? 'admin' : '');
   const [displayName, setDisplayName] = useState(needsBootstrap ? 'مدير المنصة' : '');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (needsBootstrap) return;
+    try {
+      const saved = localStorage.getItem(REMEMBERED_USER_KEY);
+      if (saved) {
+        setUsername(saved);
+        setRememberMe(true);
+      }
+    } catch {
+      // ignore storage error
+    }
+  }, [needsBootstrap]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
+      const cleanUser = username.trim();
       const res = needsBootstrap
-        ? await api.bootstrapAdmin({ username, displayName, password })
-        : await api.login({ username, password });
+        ? await api.bootstrapAdmin({ username: cleanUser, displayName, password })
+        : await api.login({ username: cleanUser, password });
+
+      try {
+        if (rememberMe && cleanUser) {
+          localStorage.setItem(REMEMBERED_USER_KEY, cleanUser);
+        } else {
+          localStorage.removeItem(REMEMBERED_USER_KEY);
+        }
+      } catch {
+        // ignore storage error
+      }
+
       setAuthToken(res.token);
       onAuthenticated(res.user);
     } catch (err) {
@@ -70,9 +98,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               type="text"
               required
               minLength={3}
+              autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="مثال: admin"
+              placeholder={needsBootstrap ? 'مثال: admin' : 'أدخل اسم المستخدم'}
               className="w-full px-3.5 py-2.5 bg-[#0B0F17] border border-slate-700 rounded-lg text-sm text-white focus:outline-none focus:border-emerald-500"
             />
           </div>
@@ -103,12 +132,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               type="password"
               required
               minLength={6}
+              autoComplete={needsBootstrap ? 'new-password' : 'current-password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="6 أحرف على الأقل"
               className="w-full px-3.5 py-2.5 bg-[#0B0F17] border border-slate-700 rounded-lg text-sm text-white focus:outline-none focus:border-emerald-500"
             />
           </div>
+
+          <label className="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+              className="w-4 h-4 accent-emerald-500 rounded"
+            />
+            <span>تذكرني (حفظ اسم المستخدم للدخول السريع)</span>
+          </label>
 
           {error && (
             <div

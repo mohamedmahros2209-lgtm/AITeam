@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  CheckCircle2,
+  Clock,
   FileCode2,
   FolderPlus,
   FolderUp,
@@ -11,7 +13,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import type { Project, ProjectFileEntry, ProjectSnapshot } from '../shared/types';
+import type {
+  Project,
+  ProjectFileEntry,
+  ProjectSnapshot,
+  ProjectStatus,
+} from '../shared/types';
 
 interface ProjectsViewProps {
   projects: Project[];
@@ -34,9 +41,15 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [showNewProject, setShowNewProject] = useState(false);
   const [newProjName, setNewProjName] = useState('');
   const [newProjDesc, setNewProjDesc] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | ProjectStatus>('all');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [loadingFiles, setLoadingFiles] = useState(false);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  const inProgressProjects = projects.filter((p) => p.status !== 'completed');
+  const completedProjects = projects.filter((p) => p.status === 'completed');
 
   const selectedProject = projects.find((p) => p.id === selectedProjectId) ?? projects[0] ?? null;
 
@@ -71,6 +84,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   useEffect(() => {
     if (selectedProject) {
       loadProjectDetails(selectedProject.id);
+    } else {
+      setFiles([]);
+      setSnapshots([]);
+      setActiveFilePath(null);
+      setFileContent('');
     }
   }, [selectedProject?.id]);
 
@@ -204,6 +222,51 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     e.target.value = '';
   };
 
+  const handleToggleProjectStatus = async (project: Project) => {
+    setFeedback(null);
+    const nextStatus: ProjectStatus =
+      project.status === 'completed' ? 'in_progress' : 'completed';
+    try {
+      await api.updateProject(project.id, { status: nextStatus });
+      await onRefresh();
+      setFeedback({
+        type: 'ok',
+        text:
+          nextStatus === 'completed'
+            ? `تم نقل "${project.name}" إلى قائمة المشاريع المنتهية.`
+            : `تمت إعادة "${project.name}" إلى قائمة المشاريع تحت التنفيذ.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر تحديث حالة المشروع.',
+      });
+    }
+  };
+
+  const handleConfirmDeleteProject = async (project: Project) => {
+    setDeletingId(project.id);
+    setFeedback(null);
+    try {
+      await api.deleteProject(project.id);
+      const remaining = projects.filter((p) => p.id !== project.id);
+      setConfirmDeleteId(null);
+      await onRefresh();
+      onSelectProject(remaining[0]?.id ?? '');
+      setFeedback({
+        type: 'ok',
+        text: `تم حذف مشروع "${project.name}" وجميع مهامه وملفاته بنجاح.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر حذف المشروع.',
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const handleCreateSnapshot = async () => {
     if (!selectedProject) return;
     setFeedback(null);
@@ -241,26 +304,133 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     }
   };
 
+  const renderProjectCard = (project: Project) => {
+    const isSelected = selectedProject?.id === project.id;
+    const isCompleted = project.status === 'completed';
+    const isConfirming = confirmDeleteId === project.id;
+
+    return (
+      <div
+        key={project.id}
+        className={`p-3.5 rounded-lg border transition-colors ${
+          isSelected
+            ? 'bg-emerald-500/10 border-emerald-500/40'
+            : 'bg-[#0B0F17] border-slate-800 hover:border-slate-700'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => onSelectProject(project.id)}
+            className="text-right min-w-0 flex-1"
+          >
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-white truncate">{project.name}</span>
+              {isSelected && (
+                <span className="text-[11px] text-emerald-400 font-medium shrink-0">
+                  (مفتوح)
+                </span>
+              )}
+            </div>
+            {project.description && (
+              <p className="text-xs text-slate-400 mt-1 line-clamp-1">{project.description}</p>
+            )}
+          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleToggleProjectStatus(project)}
+              title={isCompleted ? 'إعادة للتنفيذ' : 'تحديد كمنتهي'}
+              className={`px-2.5 py-1 text-xs rounded-md transition-colors whitespace-nowrap ${
+                isCompleted
+                  ? 'bg-slate-800 hover:bg-slate-700 text-amber-300'
+                  : 'bg-slate-800 hover:bg-slate-700 text-emerald-300'
+              }`}
+            >
+              {isCompleted ? 'إعادة للتنفيذ' : 'إنهاء المشروع'}
+            </button>
+            <button
+              type="button"
+              aria-label={`حذف مشروع ${project.name}`}
+              onClick={() =>
+                setConfirmDeleteId((prev) => (prev === project.id ? null : project.id))
+              }
+              className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/30 rounded-md transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {isConfirming && (
+          <div className="mt-3 pt-3 border-t border-rose-900/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-rose-300">
+              هل تريد حذف هذا المشروع وجميع ملفاته ومهامه نهائياً؟
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={deletingId === project.id}
+                onClick={() => handleConfirmDeleteProject(project)}
+                className="px-3 py-1 bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white font-medium rounded-md whitespace-nowrap"
+              >
+                {deletingId === project.id ? 'جارٍ الحذف...' : 'تأكيد الحذف نهائياً'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteId(null)}
+                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-md whitespace-nowrap"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <label htmlFor="project-switcher" className="text-sm text-slate-400">
-            المشروع النشط:
-          </label>
-          <select
-            id="project-switcher"
-            value={selectedProject?.id ?? ''}
-            onChange={(e) => onSelectProject(e.target.value)}
-            className="px-3.5 py-2 bg-[#111827] border border-slate-700 rounded-lg text-sm text-white focus:outline-none focus:border-emerald-500"
-          >
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 p-1 bg-[#111827] border border-slate-800 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setStatusFilter('all')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                statusFilter === 'all'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              الكل ({projects.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('in_progress')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                statusFilter === 'in_progress'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              تحت التنفيذ ({inProgressProjects.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('completed')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                statusFilter === 'completed'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              المنتهية ({completedProjects.length})
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-3">
@@ -354,12 +524,67 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         </form>
       )}
 
-      {selectedProject && (
+      {/* Separated Project Lists: In Progress vs Completed */}
+      <div
+        className={`grid grid-cols-1 ${
+          statusFilter === 'all' ? 'lg:grid-cols-2' : ''
+        } gap-6`}
+      >
+        {(statusFilter === 'all' || statusFilter === 'in_progress') && (
+          <section className="bg-[#111827] border border-slate-800 rounded-xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-amber-400" />
+                <h3 className="text-sm font-semibold text-white">المشاريع تحت التنفيذ</h3>
+              </div>
+              <span className="text-xs text-slate-400 tabular-nums">
+                {inProgressProjects.length} مشروع
+              </span>
+            </div>
+            {inProgressProjects.length === 0 ? (
+              <p className="text-xs text-slate-400 py-3">
+                لا توجد مشاريع قيد التنفيذ حالياً.
+              </p>
+            ) : (
+              <div className="space-y-2.5">{inProgressProjects.map(renderProjectCard)}</div>
+            )}
+          </section>
+        )}
+
+        {(statusFilter === 'all' || statusFilter === 'completed') && (
+          <section className="bg-[#111827] border border-slate-800 rounded-xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                <h3 className="text-sm font-semibold text-white">المشاريع المنتهية</h3>
+              </div>
+              <span className="text-xs text-slate-400 tabular-nums">
+                {completedProjects.length} مشروع
+              </span>
+            </div>
+            {completedProjects.length === 0 ? (
+              <p className="text-xs text-slate-400 py-3">
+                لم يتم نقل أي مشروع إلى قائمة المنتهية بعد.
+              </p>
+            ) : (
+              <div className="space-y-2.5">{completedProjects.map(renderProjectCard)}</div>
+            )}
+          </section>
+        )}
+      </div>
+
+      {!selectedProject ? (
+        <div className="bg-[#111827] border border-slate-800 rounded-xl p-8 text-center text-sm text-slate-400">
+          لا توجد مشاريع حالياً. اضغط على «مشروع جديد» أو «استيراد مجلد من الجهاز» للبدء.
+        </div>
+      ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* File Explorer & Add File */}
           <div className="lg:col-span-4 bg-[#111827] border border-slate-800 rounded-xl p-5 flex flex-col">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-semibold text-white">ملفات المشروع</h3>
+              <h3 className="text-sm font-semibold text-white">
+                ملفات: {selectedProject.name}
+              </h3>
               <span className="text-xs text-slate-400 tabular-nums">
                 {files.filter((f) => !f.isDirectory).length} ملف
               </span>
@@ -423,8 +648,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             <div className="mt-4 pt-4 border-t border-slate-800 text-xs text-slate-400 flex items-start gap-2">
               <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <span>
-                يُحظر تلقائياً قراءة أو تعديل الملفات الحساسة مثل <code className="font-mono">.env</code> و{' '}
-                <code className="font-mono">*.key</code> و <code className="font-mono">node_modules</code>.
+                يُحظر تلقائياً قراءة أو تعديل الملفات الحساسة مثل{' '}
+                <code className="font-mono">.env</code> و <code className="font-mono">*.key</code> و{' '}
+                <code className="font-mono">node_modules</code>.
               </span>
             </div>
           </div>
@@ -476,7 +702,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             </div>
             <div className="divide-y divide-slate-800">
               {snapshots.map((snap) => (
-                <div key={snap.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
+                <div
+                  key={snap.id}
+                  className="py-3 flex flex-wrap items-center justify-between gap-4"
+                >
                   <div>
                     <div className="text-sm font-medium text-white">
                       {snap.label}

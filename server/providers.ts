@@ -32,6 +32,9 @@ function resolveProviderApiKey(row: ProviderRow): string {
   if (row.type === 'openai') {
     return decryptVaultSecret(row.api_key_enc) || process.env.OPENAI_API_KEY || '';
   }
+  if (row.type === 'custom') {
+    return decryptVaultSecret(row.api_key_enc) || '';
+  }
   return '';
 }
 
@@ -82,6 +85,15 @@ export function validateProviderBaseUrl(type: ProviderType, rawUrl: string): str
   }
   if (type === 'gemini' && host !== 'generativelanguage.googleapis.com') {
     throw new Error('عنوان Gemini غير صالح.');
+  }
+  if (type === 'custom') {
+    const isLocal = host === 'localhost' || host === '127.0.0.1';
+    if (!isLocal && parsed.protocol !== 'https:') {
+      throw new Error('يجب أن يستخدم المزود المخصص بروتوكول HTTPS الآمن (أو localhost للتشغيل المحلي).');
+    }
+    if (!isLocal && (host.startsWith('10.') || host.startsWith('192.168.') || host.endsWith('.local'))) {
+      throw new Error('عنوان الخادم المخصص غير مسموح به لأسباب أمنية.');
+    }
   }
   return parsed.toString().replace(/\/+$/, '');
 }
@@ -142,16 +154,24 @@ export async function testProviderConnection(providerId: string): Promise<AIProv
       }
     } else {
       const apiKey = resolveProviderApiKey(row);
-      if (!apiKey) {
+      const baseUrl = validateProviderBaseUrl(row.type, row.base_url);
+      const isLocalCustom =
+        row.type === 'custom' &&
+        (baseUrl.startsWith('http://localhost') || baseUrl.startsWith('http://127.0.0.1'));
+
+      if (!apiKey && !isLocalCustom) {
         status = 'disconnected';
         lastError = 'مفتاح API الخاص بالمزود غير مضاف.';
       } else {
-        const baseUrl = validateProviderBaseUrl(row.type, row.base_url);
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 5000);
         try {
+          const headers: Record<string, string> = {};
+          if (apiKey) {
+            headers.Authorization = `Bearer ${apiKey}`;
+          }
           const resp = await fetch(`${baseUrl}/models`, {
-            headers: { Authorization: `Bearer ${apiKey}` },
+            headers,
             signal: controller.signal,
           });
           if (resp.ok) {
@@ -285,14 +305,19 @@ export async function invokeModel(
       completionTokens = data.eval_count ?? 0;
     } else {
       const apiKey = resolveProviderApiKey(row);
-      if (!apiKey) {
+      const baseUrl = validateProviderBaseUrl(row.type, row.base_url);
+      const isLocalCustom =
+        row.type === 'custom' &&
+        (baseUrl.startsWith('http://localhost') || baseUrl.startsWith('http://127.0.0.1'));
+      if (!apiKey && !isLocalCustom) {
         throw new Error(`مفتاح API لمزود (${row.name}) غير مضاف.`);
       }
-      const baseUrl = validateProviderBaseUrl(row.type, row.base_url);
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
       };
+      if (apiKey) {
+        headers.Authorization = `Bearer ${apiKey}`;
+      }
       if (row.type === 'openrouter') {
         headers['HTTP-Referer'] = process.env.APP_URL || 'http://localhost:3000';
         headers['X-Title'] = 'AITeam Platform';

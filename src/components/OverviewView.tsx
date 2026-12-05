@@ -64,12 +64,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-[#111827] border border-slate-800 rounded-xl p-5">
           <div className="flex items-center justify-between text-slate-400 text-sm mb-2">
-            <span>المشاريع النشطة</span>
+            <span>المشاريع تحت التنفيذ</span>
             <FolderGit2 className="w-4 h-4 text-emerald-400" />
           </div>
-          <div className="text-2xl font-bold text-white tabular-nums">{projects.length}</div>
-          <div className="text-xs text-slate-400 mt-1">
-            مساحات عمل محمية بنقاط حفظ
+          <div className="text-2xl font-bold text-white tabular-nums">
+            {projects.filter((p) => p.status !== 'completed').length}
+          </div>
+          <div className="text-xs text-slate-400 mt-1 tabular-nums">
+            {projects.filter((p) => p.status === 'completed').length} منتهي · مساحات عمل محمية بنقاط حفظ
           </div>
         </div>
 
@@ -203,6 +205,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-white truncate">{p.name}</div>
                     <div className="text-xs text-slate-400 truncate mt-0.5">
+                      {p.status === 'completed' ? 'منتهي' : 'تحت التنفيذ'} ·{' '}
                       {p.sourceType === 'imported' ? 'مشروع مستورد' : 'مساحة عمل جديدة'} ·{' '}
                       {p.gitEnabled ? 'Git مفعّل' : 'بدون Git'}
                     </div>
@@ -276,7 +279,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           onClick={() => onNavigate('settings')}
           className="px-3.5 py-2 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-white rounded-lg whitespace-nowrap shrink-0"
         >
-          حزمة التثبيت والأمان
+          الإعدادات والتحديثات والأمان
         </button>
       </div>
     </div>

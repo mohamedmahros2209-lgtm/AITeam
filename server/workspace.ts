@@ -18,6 +18,7 @@ export function getProjectById(projectId: string): Project | null {
         id: string;
         name: string;
         description: string;
+        status?: 'in_progress' | 'completed';
         workspace_path: string;
         source_type: 'created' | 'imported';
         git_enabled: number;
@@ -32,6 +33,7 @@ export function getProjectById(projectId: string): Project | null {
     id: row.id,
     name: row.name,
     description: row.description,
+    status: row.status === 'completed' ? 'completed' : 'in_progress',
     workspacePath: row.workspace_path,
     sourceType: row.source_type,
     gitEnabled: Boolean(row.git_enabled),
@@ -39,6 +41,14 @@ export function getProjectById(projectId: string): Project | null {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+export function deleteProjectWorkspace(project: Project): void {
+  const resolvedRoot = path.resolve(WORKSPACES_ROOT);
+  const resolvedProj = path.resolve(project.workspacePath);
+  if (resolvedProj.startsWith(resolvedRoot + path.sep) && fs.existsSync(resolvedProj)) {
+    fs.rmSync(resolvedProj, { recursive: true, force: true });
+  }
 }
 
 export function listWorkspaceFiles(project: Project): ProjectFileEntry[] {

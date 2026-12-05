@@ -9,7 +9,7 @@ export interface User {
   createdAt: string;
 }
 
-export type ProviderType = 'gemini' | 'openrouter' | 'ollama' | 'openai';
+export type ProviderType = 'gemini' | 'openrouter' | 'ollama' | 'openai' | 'custom';
 export type ConnectionStatus = 'connected' | 'disconnected' | 'unreachable';
 
 export interface AIProvider {
@@ -81,10 +81,13 @@ export interface TaskHandoff {
   createdAt: string;
 }
 
+export type ProjectStatus = 'in_progress' | 'completed';
+
 export interface Project {
   id: string;
   name: string;
   description: string;
+  status: ProjectStatus;
   workspacePath: string;
   sourceType: 'created' | 'imported';
   gitEnabled: boolean;

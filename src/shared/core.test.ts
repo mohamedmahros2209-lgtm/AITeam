@@ -165,6 +165,10 @@ test('router: cost estimation treats free/local tiers as $0 and computes paid ti
   const paid = estimateCostUsd('openai', 'gpt-4o', 1_000_000, 1_000_000);
   assert.equal(paid.isFreeTier, false);
   assert.equal(paid.costUsd, 12.5);
+
+  const customFree = estimateCostUsd('custom', 'deepseek-r1:free', 1000, 500);
+  assert.equal(customFree.isFreeTier, true);
+  assert.equal(customFree.costUsd, 0);
 });
 
 test('diff: computes additions, deletions, and unchanged lines accurately', () => {
