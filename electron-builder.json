@@ -1,0 +1,64 @@
+{
+  "appId": "com.aiteam.desktop",
+  "productName": "AITeam",
+  "copyright": "Copyright © 2026 AITeam",
+  "asar": true,
+  "asarUnpack": [
+    "dist-server/**/*",
+    "dist/**/*"
+  ],
+  "npmRebuild": false,
+  "extraMetadata": {
+    "main": "electron-main.cjs"
+  },
+  "directories": {
+    "output": "release"
+  },
+  "files": [
+    "dist/**/*",
+    "dist-server/**/*",
+    "electron-main.cjs",
+    "preload.cjs",
+    "package.json",
+    "docs/**/*",
+    "!node_modules/vite/**/*",
+    "!node_modules/esbuild/**/*",
+    "!node_modules/@esbuild/**/*",
+    "!node_modules/@tailwindcss/**/*",
+    "!node_modules/tailwindcss/**/*",
+    "!node_modules/typescript/**/*",
+    "!node_modules/tsx/**/*",
+    "!node_modules/lucide-react/**/*",
+    "!node_modules/motion/**/*",
+    "!node_modules/react/**/*",
+    "!node_modules/react-dom/**/*",
+    "!node_modules/@google/**/*",
+    "!node_modules/express/**/*",
+    "!node_modules/jszip/**/*",
+    "!node_modules/dotenv/**/*"
+  ],
+  "win": {
+    "signAndEditExecutable": false,
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ],
+    "artifactName": "AITeam-Setup-${version}.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "AITeam"
+  },
+  "publish": [
+    {
+      "provider": "github",
+      "owner": "YOUR_GITHUB_USERNAME",
+      "repo": "AITeam"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "AITeam",
+  "description": "منصة ذكية لإدارة وتطوير المشاريع البرمجية عبر فريق من مساعدي الذكاء الاصطناعي المتخصصين مع طبقة مزودين موحدة، توجيه المهام، تسليم السياق، مراجعة التعديلات، ومراقبة الأداء والأمان.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

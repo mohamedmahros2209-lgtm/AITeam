@@ -1,0 +1,510 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  FileCode2,
+  FolderPlus,
+  FolderUp,
+  History,
+  Plus,
+  RotateCcw,
+  Save,
+  ShieldAlert,
+  Trash2,
+} from 'lucide-react';
+import { api } from '../lib/api';
+import type { Project, ProjectFileEntry, ProjectSnapshot } from '../shared/types';
+
+interface ProjectsViewProps {
+  projects: Project[];
+  selectedProjectId: string;
+  onSelectProject: (id: string) => void;
+  onRefresh: () => Promise<void>;
+}
+
+export const ProjectsView: React.FC<ProjectsViewProps> = ({
+  projects,
+  selectedProjectId,
+  onSelectProject,
+  onRefresh,
+}) => {
+  const [files, setFiles] = useState<ProjectFileEntry[]>([]);
+  const [snapshots, setSnapshots] = useState<ProjectSnapshot[]>([]);
+  const [activeFilePath, setActiveFilePath] = useState<string | null>(null);
+  const [fileContent, setFileContent] = useState('');
+  const [newFilePath, setNewFilePath] = useState('');
+  const [showNewProject, setShowNewProject] = useState(false);
+  const [newProjName, setNewProjName] = useState('');
+  const [newProjDesc, setNewProjDesc] = useState('');
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [loadingFiles, setLoadingFiles] = useState(false);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  const selectedProject = projects.find((p) => p.id === selectedProjectId) ?? projects[0] ?? null;
+
+  const loadProjectDetails = async (projectId: string) => {
+    setLoadingFiles(true);
+    try {
+      const [fileList, snapList] = await Promise.all([
+        api.listProjectFiles(projectId),
+        api.listSnapshots(projectId),
+      ]);
+      setFiles(fileList);
+      setSnapshots(snapList);
+      const firstFile = fileList.find((f) => !f.isDirectory);
+      if (firstFile) {
+        const res = await api.readProjectFile(projectId, firstFile.path);
+        setActiveFilePath(firstFile.path);
+        setFileContent(res.content);
+      } else {
+        setActiveFilePath(null);
+        setFileContent('');
+      }
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر تحميل ملفات المشروع.',
+      });
+    } finally {
+      setLoadingFiles(false);
+    }
+  };
+
+  useEffect(() => {
+    if (selectedProject) {
+      loadProjectDetails(selectedProject.id);
+    }
+  }, [selectedProject?.id]);
+
+  const handleOpenFile = async (filePath: string) => {
+    if (!selectedProject) return;
+    setFeedback(null);
+    try {
+      const res = await api.readProjectFile(selectedProject.id, filePath);
+      setActiveFilePath(filePath);
+      setFileContent(res.content);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر قراءة الملف.',
+      });
+    }
+  };
+
+  const handleSaveFile = async () => {
+    if (!selectedProject || !activeFilePath) return;
+    setFeedback(null);
+    try {
+      await api.writeProjectFile(selectedProject.id, activeFilePath, fileContent);
+      setFeedback({ type: 'ok', text: `تم حفظ ${activeFilePath} بنجاح.` });
+      await loadProjectDetails(selectedProject.id);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر حفظ الملف.',
+      });
+    }
+  };
+
+  const handleCreateNewFile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProject || !newFilePath.trim()) return;
+    setFeedback(null);
+    try {
+      await api.writeProjectFile(selectedProject.id, newFilePath.trim(), '// ملف جديد\n');
+      const created = newFilePath.trim();
+      setNewFilePath('');
+      setFeedback({ type: 'ok', text: `تم إنشاء الملف ${created}` });
+      await loadProjectDetails(selectedProject.id);
+      await handleOpenFile(created);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تم رفض إنشاء الملف.',
+      });
+    }
+  };
+
+  const handleDeleteFile = async (filePath: string) => {
+    if (!selectedProject) return;
+    setFeedback(null);
+    try {
+      await api.deleteProjectFile(selectedProject.id, filePath);
+      setFeedback({ type: 'ok', text: `تم حذف ${filePath}` });
+      await loadProjectDetails(selectedProject.id);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر حذف الملف.',
+      });
+    }
+  };
+
+  const handleCreateProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newProjName.trim()) return;
+    setFeedback(null);
+    try {
+      const res = await api.createProject({
+        name: newProjName.trim(),
+        description: newProjDesc.trim(),
+        sourceType: 'created',
+      });
+      setNewProjName('');
+      setNewProjDesc('');
+      setShowNewProject(false);
+      await onRefresh();
+      onSelectProject(res.project.id);
+      setFeedback({ type: 'ok', text: `تم إنشاء مشروع "${res.project.name}" بنجاح.` });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر إنشاء المشروع.',
+      });
+    }
+  };
+
+  const handleImportFolder = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+    setFeedback(null);
+    const importedFiles: Array<{ path: string; content: string }> = [];
+    let rootFolderName = 'مشروع مستورد';
+
+    const maxToRead = Math.min(fileList.length, 60);
+    for (let i = 0; i < maxToRead; i++) {
+      const file = fileList[i];
+      const rel = (file.webkitRelativePath || file.name).replace(/\\/g, '/');
+      if (i === 0 && rel.includes('/')) {
+        rootFolderName = rel.split('/')[0];
+      }
+      const strippedRel = rel.includes('/') ? rel.split('/').slice(1).join('/') : rel;
+      if (file.size > 250_000) continue;
+      const text = await file.text();
+      importedFiles.push({ path: strippedRel, content: text });
+    }
+
+    try {
+      const res = await api.createProject({
+        name: rootFolderName,
+        description: `مشروع مستورد من الجهاز (${importedFiles.length} ملف مفحوص)`,
+        sourceType: 'imported',
+        importedFiles,
+      });
+      await onRefresh();
+      onSelectProject(res.project.id);
+      setFeedback({
+        type: 'ok',
+        text: `تم استيراد ${res.importedCount} ملف (تم استبعاد ${res.skippedExcludedCount} ملف حساس/غير مطلوب تلقائياً).`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر استيراد المشروع.',
+      });
+    }
+    e.target.value = '';
+  };
+
+  const handleCreateSnapshot = async () => {
+    if (!selectedProject) return;
+    setFeedback(null);
+    try {
+      await api.createSnapshot(
+        selectedProject.id,
+        `نقطة حفظ ${new Date().toLocaleTimeString('ar-EG')}`,
+        'حفظ يدوي لنسخة المشروع',
+      );
+      setFeedback({ type: 'ok', text: 'تم إنشاء نقطة الحفظ وتوثيقها في السجل.' });
+      await loadProjectDetails(selectedProject.id);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر إنشاء نقطة الحفظ.',
+      });
+    }
+  };
+
+  const handleRestoreSnapshot = async (snapId: string) => {
+    if (!selectedProject) return;
+    setFeedback(null);
+    try {
+      const res = await api.restoreSnapshot(selectedProject.id, snapId);
+      setFeedback({
+        type: 'ok',
+        text: `تمت استعادة النسخة الاحتياطية (${res.restoredCount} ملف).`,
+      });
+      await loadProjectDetails(selectedProject.id);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر استعادة النسخة.',
+      });
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <label htmlFor="project-switcher" className="text-sm text-slate-400">
+            المشروع النشط:
+          </label>
+          <select
+            id="project-switcher"
+            value={selectedProject?.id ?? ''}
+            onChange={(e) => onSelectProject(e.target.value)}
+            className="px-3.5 py-2 bg-[#111827] border border-slate-700 rounded-lg text-sm text-white focus:outline-none focus:border-emerald-500"
+          >
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <input
+            ref={folderInputRef}
+            type="file"
+            multiple
+            webkitdirectory=""
+            className="hidden"
+            onChange={handleImportFolder}
+          />
+          <button
+            type="button"
+            onClick={() => folderInputRef.current?.click()}
+            className="flex items-center gap-2 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm rounded-lg transition-colors whitespace-nowrap"
+          >
+            <FolderUp className="w-4 h-4 text-emerald-400" />
+            <span>استيراد مجلد من الجهاز</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowNewProject((v) => !v)}
+            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
+          >
+            <FolderPlus className="w-4 h-4" />
+            <span>مشروع جديد</span>
+          </button>
+        </div>
+      </div>
+
+      {feedback && (
+        <div
+          role="status"
+          className={`p-3.5 rounded-lg border text-sm ${
+            feedback.type === 'ok'
+              ? 'bg-emerald-950/40 border-emerald-800 text-emerald-200'
+              : 'bg-rose-950/50 border-rose-800 text-rose-200'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      {showNewProject && (
+        <form
+          onSubmit={handleCreateProject}
+          className="bg-[#111827] border border-slate-800 rounded-xl p-5 grid grid-cols-1 md:grid-cols-3 gap-4 items-end"
+        >
+          <div>
+            <label htmlFor="new-proj-name" className="block text-xs text-slate-400 mb-1.5">
+              اسم المشروع
+            </label>
+            <input
+              id="new-proj-name"
+              type="text"
+              required
+              value={newProjName}
+              onChange={(e) => setNewProjName(e.target.value)}
+              placeholder="مثال: نظام إدارة المخزون"
+              className="w-full px-3 py-2 bg-[#0B0F17] border border-slate-700 rounded-lg text-sm text-white"
+            />
+          </div>
+          <div>
+            <label htmlFor="new-proj-desc" className="block text-xs text-slate-400 mb-1.5">
+              الوصف المختصر
+            </label>
+            <input
+              id="new-proj-desc"
+              type="text"
+              value={newProjDesc}
+              onChange={(e) => setNewProjDesc(e.target.value)}
+              placeholder="وصف أهداف المشروع"
+              className="w-full px-3 py-2 bg-[#0B0F17] border border-slate-700 rounded-lg text-sm text-white"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-lg whitespace-nowrap"
+            >
+              إنشاء المشروع
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowNewProject(false)}
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm rounded-lg whitespace-nowrap"
+            >
+              إلغاء
+            </button>
+          </div>
+        </form>
+      )}
+
+      {selectedProject && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* File Explorer & Add File */}
+          <div className="lg:col-span-4 bg-[#111827] border border-slate-800 rounded-xl p-5 flex flex-col">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-semibold text-white">ملفات المشروع</h3>
+              <span className="text-xs text-slate-400 tabular-nums">
+                {files.filter((f) => !f.isDirectory).length} ملف
+              </span>
+            </div>
+
+            <form onSubmit={handleCreateNewFile} className="flex items-center gap-2 mb-4">
+              <input
+                type="text"
+                dir="ltr"
+                aria-label="مسار الملف الجديد"
+                value={newFilePath}
+                onChange={(e) => setNewFilePath(e.target.value)}
+                placeholder="src/module.ts"
+                className="flex-1 min-w-0 px-3 py-1.5 bg-[#0B0F17] border border-slate-700 rounded-lg text-xs font-mono text-white"
+              />
+              <button
+                type="submit"
+                aria-label="إضافة ملف جديد"
+                className="p-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+            </form>
+
+            {loadingFiles ? (
+              <div className="text-xs text-slate-400 py-4">جارٍ قراءة مساحة العمل...</div>
+            ) : (
+              <div className="space-y-1 max-h-[340px] overflow-y-auto">
+                {files
+                  .filter((f) => !f.isDirectory)
+                  .map((f) => (
+                    <div
+                      key={f.path}
+                      className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs transition-colors ${
+                        activeFilePath === f.path
+                          ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                          : 'text-slate-300 hover:bg-slate-800/70'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleOpenFile(f.path)}
+                        className="flex items-center gap-2 min-w-0 flex-1 text-right"
+                      >
+                        <FileCode2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="font-mono truncate">{f.path}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`حذف ${f.path}`}
+                        onClick={() => handleDeleteFile(f.path)}
+                        className="text-slate-500 hover:text-rose-400 p-1 shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            )}
+
+            <div className="mt-4 pt-4 border-t border-slate-800 text-xs text-slate-400 flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                يُحظر تلقائياً قراءة أو تعديل الملفات الحساسة مثل <code className="font-mono">.env</code> و{' '}
+                <code className="font-mono">*.key</code> و <code className="font-mono">node_modules</code>.
+              </span>
+            </div>
+          </div>
+
+          {/* Code Editor */}
+          <div className="lg:col-span-8 bg-[#111827] border border-slate-800 rounded-xl p-5 flex flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <div className="font-mono text-sm text-white">
+                {activeFilePath ?? 'اختر ملفاً للمعاينة أو التعديل'}
+              </div>
+              {activeFilePath && (
+                <button
+                  type="button"
+                  onClick={handleSaveFile}
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium rounded-lg whitespace-nowrap"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>حفظ الملف</span>
+                </button>
+              )}
+            </div>
+            <textarea
+              aria-label="محرر محتوى الملف"
+              dir={activeFilePath?.endsWith('.md') ? 'auto' : 'ltr'}
+              value={fileContent}
+              onChange={(e) => setFileContent(e.target.value)}
+              disabled={!activeFilePath}
+              rows={15}
+              className="w-full flex-1 p-4 bg-[#0B0F17] border border-slate-800 rounded-lg font-mono text-xs text-slate-200 leading-relaxed focus:outline-none focus:border-emerald-500 disabled:opacity-50"
+            />
+          </div>
+
+          {/* Snapshots & Git Checkpoints */}
+          <div className="lg:col-span-12 bg-[#111827] border border-slate-800 rounded-xl p-5">
+            <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
+              <div className="flex items-center gap-2">
+                <History className="w-4 h-4 text-emerald-400" />
+                <h3 className="text-base font-semibold text-white">
+                  نقاط الحفظ والنسخ الاحتياطي (Git & Checkpoints)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={handleCreateSnapshot}
+                className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium rounded-lg whitespace-nowrap"
+              >
+                إنشاء نقطة حفظ الآن
+              </button>
+            </div>
+            <div className="divide-y divide-slate-800">
+              {snapshots.map((snap) => (
+                <div key={snap.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <div className="text-sm font-medium text-white">
+                      {snap.label}
+                      {snap.gitCommitHash && (
+                        <span className="mr-2 font-mono text-xs text-emerald-400">
+                          {snap.gitCommitHash}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-400 mt-0.5">
+                      {snap.description} · {snap.fileCount} ملف · بواسطة {snap.createdBy} ·{' '}
+                      {new Date(snap.createdAt).toLocaleString('ar-EG')}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRestoreSnapshot(snap.id)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-lg whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>استعادة هذه النسخة</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
