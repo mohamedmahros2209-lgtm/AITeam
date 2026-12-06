@@ -162,8 +162,11 @@ function applyFeedOverride(explicitFeedUrl) {
 
 function formatUpdaterError(err) {
   const msg = err && err.message ? String(err.message) : 'تعذر التحقق من التحديثات.';
+  if (msg.includes('latest.yml')) {
+    return 'ملف latest.yml غير موجود في آخر Release على GitHub. يجب نشر الإصدار عبر Tag يبدأ بحرف v (مثل v1.0.1) أو تشغيل GitHub Actions مع خيار النشر ليتم رفع ملف latest.yml بجانب ملف .exe تلقائياً.';
+  }
   if (msg.includes('404') || msg.includes('releases.atom')) {
-    return 'تعذر الوصول إلى صفحة التحديثات على GitHub (خطأ 404). تأكد أن: 1) مستودع GitHub عام (Public) وليس خاصاً (Private)، 2) اسم المستودع مكتوب بدقة في «مصدر التحديثات» (مثل owner/AI-Team)، 3) يوجد Release منشور على GitHub يحتوي على ملف .exe وملف latest.yml.';
+    return 'تعذر الوصول إلى صفحة التحديثات على GitHub (خطأ 404). تأكد أن: 1) مستودع GitHub عام (Public) وليس خاصاً (Private)، 2) اسم المستودع مكتوب بدقة في «مصدر التحديثات» (مثل owner/AITeam)، 3) يوجد Release منشور على GitHub يحتوي على ملف .exe وملف latest.yml.';
   }
   return msg;
 }

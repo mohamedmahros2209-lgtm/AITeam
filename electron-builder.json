@@ -58,7 +58,8 @@
     {
       "provider": "github",
       "owner": "YOUR_GITHUB_USERNAME",
-      "repo": "AITeam"
+      "repo": "AITeam",
+      "releaseType": "release"
     }
   ]
 }
