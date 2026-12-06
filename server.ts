@@ -75,7 +75,7 @@ async function startServer(): Promise<void> {
 
   // Healthcheck
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, app: 'AITeam', version: '1.1.0' });
+    res.json({ ok: true, app: 'AITeam', version: '1.1.1' });
   });
 
   // ------------------------------------------------------------------

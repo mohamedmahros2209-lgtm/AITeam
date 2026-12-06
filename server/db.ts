@@ -334,7 +334,7 @@ export function initializeDatabase(): void {
   }
 
   seedInitialData();
-  db.prepare('UPDATE platform_settings SET app_version = ? WHERE id = 1').run('1.1.0');
+  db.prepare('UPDATE platform_settings SET app_version = ? WHERE id = 1').run('1.1.1');
 }
 
 function seedInitialData(): void {
@@ -352,7 +352,7 @@ function seedInitialData(): void {
       ) VALUES (1, ?, ?, ?, 1, 1, ?, 12, 4000, ?, 1)
     `).run(
       'AITeam',
-      '1.1.0',
+      '1.1.1',
       'ar',
       JSON.stringify(DEFAULT_EXCLUDED_PATTERNS),
       process.env.AITEAM_UPDATE_FEED_URL || '',

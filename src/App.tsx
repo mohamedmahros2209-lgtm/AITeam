@@ -412,7 +412,7 @@ export default function App() {
           </div>
 
           <div className="text-xs font-mono text-slate-400 tabular-nums shrink-0">
-            v{settings?.appVersion || '1.1.0'}
+            v{settings?.appVersion || '1.1.1'}
           </div>
         </header>
 

@@ -8,6 +8,7 @@
     "dist/**/*"
   ],
   "npmRebuild": false,
+  "generateUpdatesFilesForAllChannels": true,
   "extraMetadata": {
     "main": "electron-main.cjs"
   },
@@ -58,8 +59,7 @@
     {
       "provider": "github",
       "owner": "YOUR_GITHUB_USERNAME",
-      "repo": "AITeam",
-      "releaseType": "release"
+      "repo": "AITeam"
     }
   ]
 }
