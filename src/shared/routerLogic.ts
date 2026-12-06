@@ -217,9 +217,33 @@ export interface RoutedAssignment {
   reason: string;
 }
 
+export function rankFallbackProviders(
+  providers: AIProvider[],
+  excludeIds: Set<string> = new Set(),
+): AIProvider[] {
+  const candidates = providers.filter((p) => {
+    if (!p.enabled || excludeIds.has(p.id)) return false;
+    const isLocalCustom =
+      p.type === 'custom' &&
+      (p.baseUrl.startsWith('http://localhost') || p.baseUrl.startsWith('http://127.0.0.1'));
+    if (p.type !== 'ollama' && !isLocalCustom && !p.hasApiKey) {
+      return false;
+    }
+    return true;
+  });
+
+  const score = (p: AIProvider) => {
+    if (p.status === 'connected') return 0;
+    if (p.status === 'disconnected') return 1;
+    return 2;
+  };
+
+  return [...candidates].sort((a, b) => score(a) - score(b));
+}
+
 /**
  * Selects the best available active agent and connected/enabled provider for a specialty,
- * falling back cleanly if the primary provider is unreachable or disabled.
+ * preferring verified connected providers over untested/disconnected ones.
  */
 export function selectAgentAndProvider(
   specialty: AgentSpecialty,
@@ -231,11 +255,15 @@ export function selectAgentAndProvider(
   const activeAgents = agents.filter((a) => a.active);
   if (activeAgents.length === 0) return null;
 
-  const isProviderViable = (p: AIProvider | undefined): p is AIProvider =>
-    Boolean(p && p.enabled && p.status !== 'unreachable');
+  const hasConnectedProvider = providers.some((p) => p.enabled && p.status === 'connected');
+  const isProviderViable = (p: AIProvider | undefined): p is AIProvider => {
+    if (!p || !p.enabled) return false;
+    return hasConnectedProvider ? p.status === 'connected' : p.status !== 'unreachable';
+  };
 
   const fallbackProvider =
     providers.find((p) => p.enabled && p.status === 'connected') ??
+    rankFallbackProviders(providers)[0] ??
     providers.find((p) => p.enabled && p.status !== 'unreachable') ??
     providers.find((p) => p.enabled);
 
@@ -259,7 +287,7 @@ export function selectAgentAndProvider(
           provider: fallbackProvider,
           modelName: fallbackProvider.defaultModel,
           usedFallback: true,
-          reason: `تبديل تلقائي للمزود إلى ${fallbackProvider.name} لتعذر المزود الأساسي`,
+          reason: `تبديل تلقائي للمزود إلى ${fallbackProvider.name} لتعذر أو عدم اتصال المزود الأساسي`,
         };
       }
     }

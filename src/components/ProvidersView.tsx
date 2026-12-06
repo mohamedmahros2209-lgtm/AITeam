@@ -6,6 +6,7 @@ import {
   Plus,
   Server,
   Trash2,
+  Users,
   WifiOff,
 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -60,6 +61,7 @@ const PROVIDER_PRESETS: Array<{
 
 export const ProvidersView: React.FC<ProvidersViewProps> = ({ providers, onRefresh }) => {
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [assigningId, setAssigningId] = useState<string | null>(null);
   const [editingKeys, setEditingKeys] = useState<Record<string, string>>({});
   const [editingUrls, setEditingUrls] = useState<Record<string, string>>({});
   const [newModelInputs, setNewModelInputs] = useState<Record<string, string>>({});
@@ -137,7 +139,7 @@ export const ProvidersView: React.FC<ProvidersViewProps> = ({ providers, onRefre
         type: updated.status === 'connected' ? 'ok' : 'err',
         text:
           updated.status === 'connected'
-            ? `تم التحقق من اتصال ${updated.name} بنجاح.`
+            ? `تم التحقق من اتصال ${updated.name} بنجاح (${updated.availableModels.length} نموذج متاح، الافتراضي: ${updated.defaultModel}).`
             : `${updated.name}: ${updated.lastError || 'تعذر الاتصال'}`,
       });
       await onRefresh();
@@ -148,6 +150,26 @@ export const ProvidersView: React.FC<ProvidersViewProps> = ({ providers, onRefre
       });
     } finally {
       setTestingId(null);
+    }
+  };
+
+  const handleAssignToTeam = async (prov: AIProvider) => {
+    setAssigningId(prov.id);
+    setFeedback(null);
+    try {
+      const res = await api.assignProviderToAllAgents(prov.id);
+      setFeedback({
+        type: 'ok',
+        text: `تم تعيين ${prov.name} (${prov.defaultModel}) كمزوّد افتراضي لـ ${res.updatedCount} من أعضاء الفريق.`,
+      });
+      await onRefresh();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر تعيين المزوّد للفريق.',
+      });
+    } finally {
+      setAssigningId(null);
     }
   };
 
@@ -266,7 +288,7 @@ export const ProvidersView: React.FC<ProvidersViewProps> = ({ providers, onRefre
                 إضافة مزوّد ذكاء اصطناعي جديد (OpenAI-Compatible / محلي)
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                يدعم أي منصة متوافقة مع OpenAI API مثل Groq و DeepSeek و Mistral و LM Studio
+                يدعم أي منصة متوافقة مع OpenAI API مثل Groq و DeepSeek و Mistral و LM Studio — عند «اختبار الاتصال» يتم جلب النماذج المتاحة لمفتاحك تلقائياً.
               </p>
             </div>
 
@@ -435,7 +457,9 @@ export const ProvidersView: React.FC<ProvidersViewProps> = ({ providers, onRefre
                   <div>
                     <h3 className="text-base font-semibold text-white">{prov.name}</h3>
                     <div className="text-xs text-slate-400 mt-0.5">
-                      {prov.isFree ? 'خيار مجاني / محلي' : 'مزود مدفوع اختياري'} · المستهلك:{' '}
+                      {prov.isFree ? 'خيار مجاني / محلي' : 'مزود مدفوع اختياري'} ·{' '}
+                      <span className="tabular-nums">{prov.availableModels.length}</span> نموذج ·
+                      المستهلك:{' '}
                       <span className="font-mono tabular-nums">
                         {prov.usedTokens.toLocaleString('en-US')}
                       </span>{' '}
@@ -629,6 +653,22 @@ export const ProvidersView: React.FC<ProvidersViewProps> = ({ providers, onRefre
                     حفظ الإعدادات
                   </button>
                 )}
+
+                {prov.enabled &&
+                  (prov.status === 'connected' ||
+                    (prov.type !== 'ollama' && prov.type !== 'gemini' && prov.hasApiKey)) && (
+                    <button
+                      type="button"
+                      disabled={assigningId === prov.id}
+                      onClick={() => handleAssignToTeam(prov)}
+                      className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-emerald-300 text-xs font-medium rounded-lg whitespace-nowrap"
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>
+                        {assigningId === prov.id ? 'جارٍ التعيين...' : 'تعيين افتراضياً للفريق'}
+                      </span>
+                    </button>
+                  )}
               </div>
             </div>
           );

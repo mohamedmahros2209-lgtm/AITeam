@@ -71,6 +71,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const [pipelineMode, setPipelineMode] = useState<'sequential' | 'single'>('sequential');
   const [assignedAgentId, setAssignedAgentId] = useState('');
   const [dependencyId, setDependencyId] = useState('');
+  const [savingTask, setSavingTask] = useState(false);
   const [runningTaskId, setRunningTaskId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -136,12 +137,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const agentName = (id: string | null) =>
     agents.find((a) => a.id === id)?.name ?? 'توجيه تلقائي';
 
-  const handleCreateTask = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeProjectId || !title.trim()) return;
+  const createTaskWithOption = async (runImmediately: boolean) => {
+    if (!activeProjectId || !title.trim() || savingTask) return;
+    setSavingTask(true);
     setFeedback(null);
     try {
-      await api.createTask({
+      const created = await api.createTask({
         projectId: activeProjectId,
         title: title.trim(),
         description: description.trim(),
@@ -154,14 +155,28 @@ export const TasksView: React.FC<TasksViewProps> = ({
       setDescription('');
       setDependencyId('');
       setShowCreate(false);
-      setFeedback({ type: 'ok', text: 'تم إنشاء المهمة وإضافتها إلى قائمة التنفيذ.' });
       await onRefresh();
+      if (runImmediately) {
+        await handleRunTask(created.id);
+      } else {
+        setFeedback({
+          type: 'ok',
+          text: 'تم إنشاء المهمة. اضغط «ابدأ التنفيذ الآن» بجانبها عندما تكون جاهزاً لتشغيل الفريق.',
+        });
+      }
     } catch (err) {
       setFeedback({
         type: 'err',
         text: err instanceof Error ? err.message : 'تعذر إنشاء المهمة.',
       });
+    } finally {
+      setSavingTask(false);
     }
+  };
+
+  const handleCreateTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await createTaskWithOption(true);
   };
 
   const handleRunTask = async (taskId: string) => {
@@ -487,23 +502,68 @@ export const TasksView: React.FC<TasksViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="submit"
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-lg whitespace-nowrap"
+              disabled={savingTask || runningTaskId !== null}
+              className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-medium rounded-lg whitespace-nowrap"
             >
-              حفظ المهمة
+              <Play className="w-4 h-4" />
+              <span>{savingTask ? 'جارٍ الحفظ والتشغيل...' : 'حفظ وتشغيل المهمة فوراً'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={savingTask}
+              onClick={() => void createTaskWithOption(false)}
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 text-sm font-medium rounded-lg whitespace-nowrap"
+            >
+              حفظ المهمة فقط
             </button>
             <button
               type="button"
               onClick={() => setShowCreate(false)}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm rounded-lg whitespace-nowrap"
+              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-slate-400 text-sm rounded-lg whitespace-nowrap"
             >
               إلغاء
             </button>
           </div>
         </form>
       )}
+
+      {/* Actionable start guide when new tasks await execution */}
+      {activeProject &&
+        (() => {
+          const runnableNew = projectTasks.find(
+            (t) => t.status === 'new' && checkTaskDependencies(t, tasks).canRun,
+          );
+          const newCount = projectTasks.filter((t) => t.status === 'new').length;
+          if (!runnableNew || newCount === 0) return null;
+          return (
+            <div className="bg-emerald-950/25 border border-emerald-500/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="text-sm font-semibold text-white">
+                  لديك <span className="tabular-nums">{newCount}</span> مهمة جديدة جاهزة لبدء العمل
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  المهام لا تبدأ تلقائياً بعد الإنشاء. اضغط «ابدأ التنفيذ الآن» ليقوم فريق الذكاء الاصطناعي بتنفيذ المهمة واقتراح تعديلات الملفات لمراجعتها.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={runningTaskId !== null}
+                onClick={() => handleRunTask(runnableNew.id)}
+                className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-medium rounded-lg whitespace-nowrap shrink-0"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>
+                  {runningTaskId === runnableNew.id
+                    ? 'جارٍ التنفيذ...'
+                    : `ابدأ تشغيل «${runnableNew.title}»`}
+                </span>
+              </button>
+            </div>
+          );
+        })()}
 
       {/* Tasks List */}
       <div className="bg-[#111827] border border-slate-800 rounded-xl divide-y divide-slate-800">
@@ -593,7 +653,13 @@ export const TasksView: React.FC<TasksViewProps> = ({
                     className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-medium rounded-lg transition-colors whitespace-nowrap"
                   >
                     <Play className="w-3.5 h-3.5" />
-                    <span>{isRunning ? 'جارٍ التنفيذ...' : 'تشغيل عبر المنسّق'}</span>
+                    <span>
+                      {isRunning
+                        ? 'جارٍ التنفيذ...'
+                        : task.status === 'new' || task.status === 'failed'
+                          ? 'ابدأ التنفيذ الآن'
+                          : 'تشغيل عبر المنسّق'}
+                    </span>
                   </button>
                 </div>
               </div>

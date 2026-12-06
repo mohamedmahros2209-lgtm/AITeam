@@ -13,6 +13,7 @@ import {
   estimateCostUsd,
   hasCircularDependency,
   isNewerVersion,
+  rankFallbackProviders,
   selectAgentAndProvider,
 } from './routerLogic';
 import { computeLineDiff } from './diffEngine';
@@ -151,6 +152,69 @@ test('router: selects matching agent and falls back when provider is unreachable
   assert.equal(routed.agent.id, 'ag-coder');
   assert.equal(routed.provider.id, 'prov-gem');
   assert.equal(routed.usedFallback, true);
+});
+
+test('router: prefers connected provider over disconnected primary provider and ranks fallbacks', () => {
+  const providers: AIProvider[] = [
+    {
+      id: 'prov-gem',
+      name: 'Google Gemini',
+      type: 'gemini',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      defaultModel: 'gemini-2.5-flash',
+      availableModels: ['gemini-2.5-flash'],
+      isFree: true,
+      enabled: true,
+      status: 'disconnected',
+      lastError: null,
+      lastTestedAt: null,
+      hasApiKey: false,
+      monthlyLimitTokens: null,
+      usedTokens: 0,
+    },
+    {
+      id: 'prov-custom-groq',
+      name: 'Groq Cloud',
+      type: 'custom',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      defaultModel: 'llama-3.1-8b-instant',
+      availableModels: ['llama-3.1-8b-instant'],
+      isFree: true,
+      enabled: true,
+      status: 'connected',
+      lastError: null,
+      lastTestedAt: null,
+      hasApiKey: true,
+      monthlyLimitTokens: null,
+      usedTokens: 0,
+    },
+  ];
+
+  const agents: AIAgent[] = [
+    {
+      id: 'ag-coder',
+      name: 'المبرمج الذكي',
+      roleTitle: 'مهندس برمجيات',
+      specialty: 'coder',
+      responsibilities: ['coding'],
+      systemPrompt: 'Write clean TS',
+      providerId: 'prov-gem',
+      modelName: 'gemini-2.5-flash',
+      active: true,
+      maxRetries: 2,
+      createdAt: '2026-01-01T00:00:00Z',
+    },
+  ];
+
+  const routed = selectAgentAndProvider('coder', agents, providers);
+  assert.ok(routed);
+  assert.equal(routed.provider.id, 'prov-custom-groq');
+  assert.equal(routed.modelName, 'llama-3.1-8b-instant');
+  assert.equal(routed.usedFallback, true);
+
+  const ranked = rankFallbackProviders(providers, new Set(['prov-gem']));
+  assert.equal(ranked.length, 1);
+  assert.equal(ranked[0].id, 'prov-custom-groq');
 });
 
 test('router: cost estimation treats free/local tiers as $0 and computes paid tiers', () => {

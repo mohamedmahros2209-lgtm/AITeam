@@ -334,7 +334,37 @@ export function initializeDatabase(): void {
   }
 
   seedInitialData();
-  db.prepare('UPDATE platform_settings SET app_version = ? WHERE id = 1').run('1.1.1');
+  db.prepare('UPDATE platform_settings SET app_version = ? WHERE id = 1').run('1.1.2');
+
+  // Ensure existing installations get reliable GA Gemini models & migrate away from overloaded gemini-4-hydrogen default
+  const gemRow = db
+    .prepare("SELECT default_model, available_models FROM ai_providers WHERE id = 'prov-gemini'")
+    .get() as { default_model: string; available_models: string } | undefined;
+  if (gemRow) {
+    let models: string[] = [];
+    try {
+      models = JSON.parse(gemRow.available_models) as string[];
+    } catch {
+      models = [];
+    }
+    const mergedModels = Array.from(
+      new Set([
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-3.1-flash-lite',
+        'gemini-4-hydrogen',
+        ...models,
+      ]),
+    );
+    const nextDefault =
+      gemRow.default_model === 'gemini-4-hydrogen' ? 'gemini-2.5-flash' : gemRow.default_model;
+    db.prepare(
+      "UPDATE ai_providers SET default_model = ?, available_models = ? WHERE id = 'prov-gemini'",
+    ).run(nextDefault, JSON.stringify(mergedModels));
+    db.prepare(
+      "UPDATE ai_agents SET model_name = 'gemini-2.5-flash' WHERE provider_id = 'prov-gemini' AND model_name = 'gemini-4-hydrogen'",
+    ).run();
+  }
 }
 
 function seedInitialData(): void {
@@ -352,7 +382,7 @@ function seedInitialData(): void {
       ) VALUES (1, ?, ?, ?, 1, 1, ?, 12, 4000, ?, 1)
     `).run(
       'AITeam',
-      '1.1.1',
+      '1.1.2',
       'ar',
       JSON.stringify(DEFAULT_EXCLUDED_PATTERNS),
       process.env.AITEAM_UPDATE_FEED_URL || '',
@@ -380,8 +410,13 @@ function seedInitialData(): void {
       'Google Gemini',
       'gemini',
       'https://generativelanguage.googleapis.com',
-      'gemini-4-hydrogen',
-      JSON.stringify(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']),
+      'gemini-2.5-flash',
+      JSON.stringify([
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-3.1-flash-lite',
+        'gemini-4-hydrogen',
+      ]),
       1,
       1,
       hasGemini ? 'connected' : 'disconnected',
@@ -467,7 +502,7 @@ function seedInitialData(): void {
       JSON.stringify(['تحليل المتطلبات', 'تقسيم المهام الفرعية', 'تحديد معايير القبول']),
       'أنت محلل متطلبات برمجية خبير. مهمتك تحويل الطلبات إلى مواصفات واضحة، تحديد الملفات المتأثرة، واقتراح خطة تنفيذ دقيقة بدون غموض.',
       'prov-gemini',
-      'gemini-4-hydrogen',
+      'gemini-2.5-flash',
       now,
     );
 
@@ -479,7 +514,7 @@ function seedInitialData(): void {
       JSON.stringify(['تصميم الجداول والعلاقات', 'تحديد المعمارية', 'تسجيل القرارات الفنية']),
       'أنت مهندس معماري ومصمم قواعد بيانات. مهمتك تصميم هياكل البيانات والعلاقات والواجهات البرمجية القابلة للتوسعة وتوثيق المبررات الفنية.',
       'prov-gemini',
-      'gemini-4-hydrogen',
+      'gemini-2.5-flash',
       now,
     );
 
@@ -491,7 +526,7 @@ function seedInitialData(): void {
       JSON.stringify(['كتابة الكود', 'تعديل الملفات البرمجية', 'تطبيق الميزات']),
       'أنت مهندس برمجيات محترف تكتب كود TypeScript نظيفاً وآمناً ومتوافقاً مع سياق المشروع ومعاييره.',
       'prov-gemini',
-      'gemini-4-hydrogen',
+      'gemini-2.5-flash',
       now,
     );
 
@@ -503,7 +538,7 @@ function seedInitialData(): void {
       JSON.stringify(['مراجعة الجودة', 'فحص الأمان والصلاحيات', 'اعتماد التسليم']),
       'أنت مراجع كود وأمان برمجي. تفحص التعديلات المقترحة لاكتشاف الثغرات والأخطاء المنطقية وتحسين وضوح الكود.',
       'prov-gemini',
-      'gemini-4-hydrogen',
+      'gemini-2.5-flash',
       now,
     );
 
@@ -515,7 +550,7 @@ function seedInitialData(): void {
       JSON.stringify(['كتابة اختبارات الوحدات', 'اختبار التكامل', 'التحقق من الحالات الحدية']),
       'أنت مهندس ضمان جودة واختبارات. تصمم اختبارات دقيقة للتحقق من سلامة كل وظيفة واكتشاف الأعطال قبل الاعتماد.',
       'prov-gemini',
-      'gemini-4-hydrogen',
+      'gemini-2.5-flash',
       now,
     );
   }

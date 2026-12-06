@@ -30,7 +30,7 @@ import {
 } from './server/orchestrator';
 import { buildInstallableZipBuffer } from './server/packager';
 import {
-  invokeModel,
+  invokeWithProviderFailover,
   listProviders,
   testProviderConnection,
   validateProviderBaseUrl,
@@ -75,7 +75,7 @@ async function startServer(): Promise<void> {
 
   // Healthcheck
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, app: 'AITeam', version: '1.1.1' });
+    res.json({ ok: true, app: 'AITeam', version: '1.1.2' });
   });
 
   // ------------------------------------------------------------------
@@ -935,7 +935,7 @@ async function startServer(): Promise<void> {
         JSON.stringify(Array.isArray(responsibilities) ? responsibilities : []),
         (systemPrompt || '').trim() || 'مساعد ذكاء اصطناعي متخصص في فريق التطوير.',
         providerId,
-        (modelName || '').trim() || 'gemini-4-hydrogen',
+        (modelName || '').trim() || 'gemini-2.5-flash',
         now,
       );
       logActivity(req.user!, 'CREATE_AGENT', 'agent', id, `إضافة مساعد: ${name.trim()}`);
@@ -1164,6 +1164,34 @@ async function startServer(): Promise<void> {
     }
   });
 
+  app.post(
+    '/api/providers/:id/assign-all',
+    requireAuth,
+    requireRole(['admin', 'developer']),
+    (req: AuthenticatedRequest, res) => {
+      const prov = listProviders().find((p) => p.id === req.params.id);
+      if (!prov) {
+        res.status(404).json({ error: 'المزود غير موجود.' });
+        return;
+      }
+      if (!prov.enabled) {
+        res.status(400).json({ error: 'فعّل المزوّد أولاً قبل تعيينه للفريق.' });
+        return;
+      }
+      const info = db
+        .prepare('UPDATE ai_agents SET provider_id = ?, model_name = ? WHERE active = 1')
+        .run(prov.id, prov.defaultModel);
+      logActivity(
+        req.user!,
+        'ASSIGN_PROVIDER_TEAM',
+        'provider',
+        prov.id,
+        `تعيين ${prov.name} (${prov.defaultModel}) لجميع المساعدين النشطين`,
+      );
+      res.json({ ok: true, updatedCount: info.changes, provider: prov });
+    },
+  );
+
   // ------------------------------------------------------------------
   // 6. Decisions, Memory & Agent Chat (8.1 - 9.5, 14.5)
   // ------------------------------------------------------------------
@@ -1346,7 +1374,7 @@ async function startServer(): Promise<void> {
     const systemPrompt = `${agent.systemPrompt}\n\nسياق المشروع الحالي المحمي:\n${projectContext}`;
 
     try {
-      const response = await invokeModel({
+      const response = await invokeWithProviderFailover({
         providerId: agent.providerId,
         modelName: agent.modelName,
         systemPrompt,

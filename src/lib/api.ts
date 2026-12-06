@@ -207,6 +207,11 @@ export const api = {
     apiRequest<{ ok: boolean }>(`/api/providers/${id}`, { method: 'DELETE' }),
   testProvider: (id: string) =>
     apiRequest<AIProvider>(`/api/providers/${id}/test`, { method: 'POST' }),
+  assignProviderToAllAgents: (id: string) =>
+    apiRequest<{ ok: boolean; updatedCount: number; provider: AIProvider }>(
+      `/api/providers/${id}/assign-all`,
+      { method: 'POST' },
+    ),
 
   listDecisions: (projectId?: string) =>
     apiRequest<DecisionRecord[]>(

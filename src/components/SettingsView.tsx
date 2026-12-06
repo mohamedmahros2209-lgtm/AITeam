@@ -238,7 +238,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <p className="text-sm text-slate-300 mt-1 leading-relaxed">
                 نزّل الحزمة المضغوطة الكاملة التي تحتوي على إعداد <span dir="ltr" className="font-mono text-emerald-400">electron-builder</span>،
                 وسكربت بناء مثبّت ويندوز المستقل (<span dir="ltr" className="font-mono text-emerald-400">build-windows-exe.bat</span>)
-                لإنتاج ملف التثبيت <span dir="ltr" className="font-mono text-emerald-400">AITeam-Setup-{settings?.appVersion || '1.1.1'}.exe</span> الذي يعمل بنقرة واحدة بدون حاجة لتثبيت Node.js عند المستخدمين.
+                لإنتاج ملف التثبيت <span dir="ltr" className="font-mono text-emerald-400">AITeam-Setup-{settings?.appVersion || '1.1.2'}.exe</span> الذي يعمل بنقرة واحدة بدون حاجة لتثبيت Node.js عند المستخدمين.
               </p>
             </div>
             <button
@@ -256,7 +256,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="p-3 bg-[#0B0F17] border border-slate-800 rounded-lg space-y-1">
               <div className="font-medium text-white">البناء المحلي على جهاز Windows</div>
               <p className="text-slate-400 leading-relaxed">
-                بعد فك الضغط، شغّل <span dir="ltr" className="font-mono text-emerald-400">build-windows-exe.bat</span> ليتم إنشاء المثبت داخل <span dir="ltr" className="font-mono text-slate-200">release\AITeam-Setup-{settings?.appVersion || '1.1.1'}.exe</span>.
+                بعد فك الضغط، شغّل <span dir="ltr" className="font-mono text-emerald-400">build-windows-exe.bat</span> ليتم إنشاء المثبت داخل <span dir="ltr" className="font-mono text-slate-200">release\AITeam-Setup-{settings?.appVersion || '1.1.2'}.exe</span>.
               </p>
             </div>
             <div className="p-3 bg-[#0B0F17] border border-slate-800 rounded-lg space-y-1">

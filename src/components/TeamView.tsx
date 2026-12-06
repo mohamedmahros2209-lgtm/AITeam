@@ -23,7 +23,7 @@ export const TeamView: React.FC<TeamViewProps> = ({ agents, providers, onRefresh
   const [roleTitle, setRoleTitle] = useState('');
   const [specialty, setSpecialty] = useState<AgentSpecialty>('coder');
   const [providerId, setProviderId] = useState(providers[0]?.id ?? 'prov-gemini');
-  const [modelName, setModelName] = useState('gemini-4-hydrogen');
+  const [modelName, setModelName] = useState('gemini-2.5-flash');
   const [systemPrompt, setSystemPrompt] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
 

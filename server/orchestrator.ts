@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { db } from './db';
-import { invokeModel, listProviders } from './providers';
+import { invokeWithProviderFailover, listProviders } from './providers';
 import {
   createProjectSnapshot,
   getProjectById,
@@ -362,7 +362,7 @@ export async function executeTaskWithOrchestrator(
         .join('\n\n');
 
       try {
-        const result = await invokeModel({
+        const result = await invokeWithProviderFailover({
           providerId: assignment.provider.id,
           modelName: assignment.modelName,
           systemPrompt: assignment.agent.systemPrompt,
@@ -379,9 +379,16 @@ export async function executeTaskWithOrchestrator(
 
         db.prepare(`
           UPDATE execution_logs
-          SET status = 'success', ended_at = ?, duration_ms = ?, details = ?
+          SET status = 'success', provider_id = ?, model_name = ?, ended_at = ?, duration_ms = ?, details = ?
           WHERE id = ?
-        `).run(stepEndIso, durationMs, parsed.summary.slice(0, 300), logId);
+        `).run(
+          result.providerId,
+          result.modelUsed,
+          stepEndIso,
+          durationMs,
+          parsed.summary.slice(0, 300),
+          logId,
+        );
 
         // Validate & record AI Handoff (7.1 - 7.5)
         const handoffValid = Boolean(parsed.summary && parsed.summary.trim().length > 3);

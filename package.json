@@ -1,7 +1,7 @@
 {
   "name": "aiteam-platform",
   "private": true,
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "AITeam AI Software Development Management Platform",
   "author": "AITeam",
   "main": "electron-main.cjs",
