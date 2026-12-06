@@ -154,6 +154,13 @@ function applyFeedOverride(explicitFeedUrl) {
           repo: parts[1].replace(/\.git$/i, ''),
         });
       }
+      return;
+    }
+    if (parsed.protocol === 'https:') {
+      autoUpdater.setFeedURL({
+        provider: 'generic',
+        url: raw.replace(/\/version\.json$/i, '').replace(/\/+$/, ''),
+      });
     }
   } catch {
     // ignore invalid feed string and keep built-in publish config
